@@ -7,12 +7,8 @@ Periode data: 10–16 Nov 2026, 08:00–22:00 WIB (Weekday = Mon–Thu, Weekend 
 ## Halaman
 | Route | Isi |
 |---|---|
-| `/` | Ringkasan eksekutif: bottom line, KPI, traffic harian, mini-peta top 3, profil per jam, 4 rekomendasi |
+| `/` | Dialihkan ke `/peta-aisle` |
 | `/peta-aisle` | **Floorplan interaktif**: heatmap share aisle per periode, zoom/pan, klik aisle → detail, tur insight top 3, rute inspeksi, putar traffic per jam di pintu masuk, layer (rak, kasir, pintu) |
-| `/traffic-harian` | Store IN harian, komposisi Mon–Thu vs Fri–Sun, profil per jam tiap hari, tabel |
-| `/jam-sibuk` | Kurva per jam Mon–Thu vs Fri–Sun (rata-rata/hari, % periode, total), jendela promotor, heatmap hari × jam |
-| `/ranking-aisle` | Dumbbell top 10 (Mon–Thu vs Fri–Sun), konsentrasi traffic, pergeseran rank, tabel |
-| `/rekomendasi` | Rekomendasi + bukti, planner shift promotor per hari, jadwal mingguan, checklist eksekusi |
 
 Filter **Periode** (Mon–Thu / Fri–Sun / Gabungan) di header berlaku global. Tema terang/gelap tersedia.
 
@@ -52,9 +48,18 @@ Semua halaman dan aset dashboard dikunci oleh `src/middleware.ts`; tanpa sesi va
 - Vercel: *Project → Settings → Environment Variables*, lalu **Redeploy**.
 - Sesi berlaku 7 hari (cookie httpOnly). Mengganti password/secret otomatis mengeluarkan semua sesi lama. Tombol keluar ada di header.
 
-## Mode "Pergerakan orang" (Peta Aisle)
-- Sumber: `shopper_events_2026-11-16.parquet` (export `mayora_aeon_bsd_nov2026_16`), hanya baris `data_source = Measured` (1.343.069 dari 1.355.763 baris), 08:00–22:00 WIB.
-- Posisi = titik kaki pengunjung di denah (meter × 31,45 px/m dari `cameras_export.json`), diringkas per 10 detik (posisi terakhir tiap `visitor_id`), lalu dianimasikan dengan interpolasi antar frame.
-- File: `public/people/2026-11-16_HH.bin` (biner per jam) + `2026-11-16_meta.json`; dibuat oleh skrip ekspor Python dari parquet.
-- Warna titik mengikuti kolom `action`: Lewat / Berhenti / Ambil produk.
-- Catatan: satu orang bisa tercatat dengan >1 `visitor_id` (ID dipecah saat tracking terputus), jadi jumlah titik adalah ID terdeteksi, bukan hitungan unik orang.
+## Mode peta (Peta Aisle)
+Tiga mode di toolbar: **Heatmap aisle**, **Pergerakan orang**, **Titik berdiri**.
+
+### Pergerakan orang (16 Nov 2026)
+- Sumber: `shopper_events_2026-11-16.parquet` (export `mayora_aeon_bsd_nov2026_16`), baris `data_source = Measured`, 08:00–22:00 WIB.
+- Tiap `visitor_id` tampil dari deteksi pertama sampai terakhir. Posisi (meter × 31,45 px/m dari `cameras_export.json`) diringkas per 2 detik (median), dihaluskan (median bergulir 3).
+- Potongan lintasan yang memotong rak dirutekan lewat lorong: jalur terpendek di grid walkable 0,25 m (rak dari `floorplan-geometry.json`, diperlebar 4 px). Posisi yang jatuh di tepi rak digeser ke sel lorong terdekat.
+- File: `public/people/tracks_2026-11-16_HH.bin` (format `TRK2`, berisi semua lintasan yang beririsan dengan jam itu) + `tracks_2026-11-16_meta.json`.
+- Catatan: satu orang bisa tercatat dengan >1 `visitor_id` (ID dipecah saat tracking terputus).
+
+### Titik berdiri (16–30 Nov 2026)
+- Sumber: shopper_events 16 Nov + `mayora_aeon_bsd_nov2026_17-30`, baris `Measured`, aksi Stop/Take, 08:00–22:00.
+- 1 titik = 1 `visitor_id` yang berdiri di satu lokasi (sel 0,5 m), digambar di posisi rata-ratanya. Filter: tanggal, Berhenti/Ambil produk, jam.
+- File: `public/standing/YYYY-MM-DD.bin` (format `STD1`) + `meta.json`. 23–24 Nov punya porsi baris estimasi tinggi (10–23%) yang tidak digambar.
+- Hanya 16 Nov yang masuk periode laporan (10–16 Nov).

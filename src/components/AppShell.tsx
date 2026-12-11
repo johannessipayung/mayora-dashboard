@@ -9,30 +9,11 @@ type NavItem = { href: string; label: string; icon: string; badge?: string };
 type NavGroup = { header?: string; items: NavItem[] };
 
 const NAV: NavGroup[] = [
-  {
-    items: [
-      { href: "/", label: "Ringkasan", icon: "bi-grid-1x2" },
-      { href: "/peta-aisle", label: "Peta Aisle", icon: "bi-map", badge: "Live map" },
-    ],
-  },
-  {
-    header: "Store traffic",
-    items: [
-      { href: "/traffic-harian", label: "Traffic Harian", icon: "bi-calendar3" },
-      { href: "/jam-sibuk", label: "Jam Sibuk", icon: "bi-clock" },
-    ],
-  },
-  { header: "Aisle insights", items: [{ href: "/ranking-aisle", label: "Ranking Aisle", icon: "bi-bar-chart-line" }] },
-  { header: "Aksi", items: [{ href: "/rekomendasi", label: "Rekomendasi", icon: "bi-lightning-charge" }] },
+  { items: [{ href: "/peta-aisle", label: "Peta Aisle", icon: "bi-map", badge: "Live map" }] },
 ];
 
 const TITLES: Record<string, string> = {
-  "/": "Ringkasan",
   "/peta-aisle": "Peta Aisle",
-  "/traffic-harian": "Traffic Harian",
-  "/jam-sibuk": "Jam Sibuk",
-  "/ranking-aisle": "Ranking Aisle",
-  "/rekomendasi": "Rekomendasi",
 };
 
 function PeriodSwitch() {
@@ -134,7 +115,7 @@ function Shell({ children }: { children: React.ReactNode }) {
 
       <aside className="app-sidebar">
         <div className="sidebar-brand">
-          <Link href="/" className="brand-link">
+          <Link href="/peta-aisle" className="brand-link">
             <span className="brand-logo">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src="/brand/mayora-logo.png" alt="Mayora" />

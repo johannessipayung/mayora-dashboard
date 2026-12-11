@@ -1,4 +1,5 @@
 "use client";
+import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import geo from "@/data/floorplan-geometry.json";
 import { AISLES, HOURS, PERIODS, type PeriodKey } from "@/data/insights";
@@ -6,7 +7,7 @@ import {
   HEAT_RAMP, aisleCount, aisleRank, aisleShare, fmt, heatColor, hourlyAvgPerDay, pct,
 } from "@/lib/metrics";
 import { Tooltip, TipRow, useTooltip } from "../Tooltip";
-import { ACTION_COLOR, ACTION_LABEL, type Dot } from "@/lib/people";
+import { ACTION_COLOR, ACTION_LABEL, type Dot, type Trail } from "@/lib/people";
 
 type VB = { x: number; y: number; w: number; h: number };
 type GeoAisle = { name: string; hull: number[][]; shelves: number[][]; cx: number; cy: number; bbox: number[] };
@@ -68,14 +69,16 @@ type Props = {
   onViewChange?: (vb: VB) => void;
   peopleMode?: boolean; // mode pergerakan orang: heatmap diredupkan
   peopleDots?: Dot[];
-  peopleTrail?: Dot[];
+  peopleTrail?: Trail[];
+  overlayImage?: string | null; // gambar titik (mode titik berdiri), seukuran denah
+  legendOverride?: React.ReactNode;
   children?: React.ReactNode; // overlay (kartu tur, dsb)
 };
 
 export default function FloorplanMap({
   period, selected = null, onSelect, layers = DEFAULT_LAYERS, height = 640, mini = false,
   hourIndex = null, view = null, highlight = null, children,
-  peopleMode = false, peopleDots = [], peopleTrail = [],
+  peopleMode = false, peopleDots = [], peopleTrail = [], overlayImage = null, legendOverride,
 }: Props) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [vb, setVb] = useState<VB>(PRESETS.aisles.vb);
@@ -345,11 +348,16 @@ export default function FloorplanMap({
             );
           })}
 
+        {overlayImage && (
+          <image href={overlayImage} x={0} y={0} width={G.width} height={G.height} pointerEvents="none" />
+        )}
+
         {/* Orang (data posisi kamera) */}
         {peopleMode && (
           <g className="people-layer" pointerEvents="none">
-            {peopleTrail.map((d, i) => (
-              <circle key={"t" + i} cx={d.x} cy={d.y} r={dotR * 0.45} fill={ACTION_COLOR[d.a]} opacity={Math.max(0.05, d.o)} />
+            {peopleTrail.map((tr) => (
+              <path key={"t" + tr.id} d={tr.d} fill="none" stroke={ACTION_COLOR[tr.a]} strokeWidth={dotR * 0.45}
+                strokeLinejoin="round" strokeLinecap="round" opacity={0.35} />
             ))}
             {peopleDots.map((d) => (
               <circle key={d.id} cx={d.x} cy={d.y} r={d.a ? dotR * 1.25 : dotR} fill={ACTION_COLOR[d.a]}
@@ -410,7 +418,8 @@ export default function FloorplanMap({
         </div>
       )}
 
-      {peopleMode && (
+      {legendOverride && <div className="map-legend">{legendOverride}</div>}
+      {peopleMode && !legendOverride && (
         <div className="map-legend">
           <div className="fw-semibold mb-1" style={{ color: "var(--text-primary)" }}>1 titik = 1 pengunjung terdeteksi</div>
           <div className="d-flex flex-wrap gap-2">

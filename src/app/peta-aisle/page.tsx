@@ -1,6 +1,5 @@
 "use client";
 import { Suspense, useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import PageHeader from "@/components/PageHeader";
 import KeyAction from "@/components/KeyAction";
@@ -8,6 +7,7 @@ import FloorplanMap, { DEFAULT_LAYERS, PRESETS, focusBox, type Layers } from "@/
 import { AISLES, HOURS, PERIODS, REPORT, SLIDE_INSIGHTS, TOP3, type PeriodKey } from "@/data/insights";
 import { fmt, heatColor, hourlyAvgPerDay, pct } from "@/lib/metrics";
 import { usePeriod } from "@/lib/period-context";
+import { STAND_COLOR, STAND_LABEL, useStandingImage, useStandingMeta } from "@/lib/standing";
 import { DAY_END, DAY_START, fmtClock, usePeopleMeta, usePeoplePlayback } from "@/lib/people";
 
 type VB = { x: number; y: number; w: number; h: number };
@@ -96,7 +96,6 @@ function AisleDetail({ name, period, onClose, onFocus }: { name: string; period:
         )}
         <div className="d-flex gap-2 flex-wrap">
           <button className="btn btn-sm btn-outline-primary" onClick={onFocus}><i className="bi bi-crosshair" /> Fokus di peta</button>
-          {row && row.rank <= 10 && <Link href="/ranking-aisle" className="btn btn-sm btn-outline-secondary"><i className="bi bi-bar-chart-steps" /> Ranking</Link>}
         </div>
       </div>
     </div>
@@ -150,7 +149,14 @@ function MapInner() {
   const [hour, setHour] = useState<number | null>(null);
   const [playing, setPlaying] = useState(false);
   const [tour, setTour] = useState<number | null>(null);
-  const [mode, setMode] = useState<"heat" | "people">("heat");
+  const [mode, setMode] = useState<"heat" | "people" | "standing">("heat");
+  const [sDate, setSDate] = useState("2026-11-16");
+  const [sStop, setSStop] = useState(true);
+  const [sTake, setSTake] = useState(true);
+  const [sHour, setSHour] = useState<number | null>(null);
+  const sMeta = useStandingMeta(mode === "standing");
+  const sImg = useStandingImage(mode === "standing", { date: sDate, stop: sStop, take: sTake, hour: sHour });
+  const sDay = sMeta?.dates.find((d) => d.date === sDate);
   const [trail, setTrail] = useState(true);
   const people = usePeoplePlayback(mode === "people", { trail });
   const meta = usePeopleMeta(mode === "people");
@@ -159,6 +165,7 @@ function MapInner() {
   const aisleNote = SLIDE_INSIGHTS.find((s) => s.id === "aisles")!;
 
   useEffect(() => {
+    if (params.get("mode") === "standing") setMode("standing");
     if (params.get("mode") === "people") {
       setMode("people");
       people.setPlaying(true);
@@ -228,6 +235,10 @@ function MapInner() {
                   onClick={() => { setMode("people"); setTour(null); setHour(null); setPlaying(false); people.setPlaying(true); }}>
                   <i className="bi bi-people-fill me-1" />Pergerakan orang
                 </button>
+                <button className={`btn ${mode === "standing" ? "btn-secondary" : "btn-outline-secondary"}`}
+                  onClick={() => { setMode("standing"); setTour(null); setHour(null); setPlaying(false); people.setPlaying(false); }}>
+                  <i className="bi bi-geo-alt-fill me-1" />Titik berdiri
+                </button>
               </div>
               <div className="vr d-none d-md-block" />
               <div className="btn-group seg-control" role="group" aria-label="Preset tampilan">
@@ -242,7 +253,38 @@ function MapInner() {
                 <LayerMenu layers={layers} setLayers={setLayers} />
               </div>
               {mode !== "people" && <div className="vr d-none d-md-block" />}
-              {mode === "people" ? (
+              {mode === "standing" ? (
+                <div className="d-flex align-items-center gap-2 w-100 pt-2 mt-1 border-top flex-wrap">
+                  <div className="d-flex gap-1 flex-wrap" role="group" aria-label="Tanggal">
+                    {(sMeta?.dates ?? []).map((d) => {
+                      const dd = new Date(d.date + "T00:00:00");
+                      const wk = dd.getDay() === 0 || dd.getDay() >= 5;
+                      return (
+                        <button key={d.date} className={`btn btn-sm date-chip ${sDate === d.date ? "on" : ""}`} onClick={() => setSDate(d.date)}
+                          title={`${d.day}, ${d.date} · ${fmt(d.dots)} titik`}>
+                          <span className="dow" style={{ color: wk ? "var(--series-weekend)" : "var(--series-weekday)" }}>{d.day.slice(0, 3)}</span>
+                          <span className="dnum">{dd.getDate()}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="vr d-none d-md-block" />
+                  {([1, 2] as const).map((a) => (
+                    <div className="form-check form-switch mb-0" key={a}>
+                      <input className="form-check-input" type="checkbox" id={`st${a}`} checked={a === 1 ? sStop : sTake}
+                        onChange={(e) => (a === 1 ? setSStop : setSTake)(e.target.checked)} />
+                      <label className="form-check-label small" htmlFor={`st${a}`}>
+                        <span className="legend-dot" style={{ background: STAND_COLOR[a] }} />{STAND_LABEL[a]}
+                      </label>
+                    </div>
+                  ))}
+                  <select className="form-select form-select-sm" style={{ width: "auto" }} value={sHour ?? ""} aria-label="Jam"
+                    onChange={(e) => setSHour(e.target.value === "" ? null : Number(e.target.value))}>
+                    <option value="">Semua jam (08–22)</option>
+                    {HOURS.map((h, i) => <option key={h} value={8 + i}>{h}</option>)}
+                  </select>
+                </div>
+              ) : mode === "people" ? (
                 <div className="d-flex align-items-center gap-2 w-100 pt-2 mt-1 border-top">
                   <button className="btn btn-sm btn-brand" onClick={() => people.setPlaying(!people.playing)} title={people.playing ? "Jeda" : "Putar"}>
                     <i className={`bi ${people.playing ? "bi-pause-fill" : "bi-play-fill"}`} />
@@ -251,7 +293,7 @@ function MapInner() {
                     value={Math.floor(people.time)} onChange={(e) => { people.setPlaying(false); people.setTime(Number(e.target.value)); }} aria-label="Waktu" />
                   <span className="small fw-semibold text-nowrap" style={{ fontVariantNumeric: "tabular-nums" }}>{fmtClock(people.time)}</span>
                   <div className="btn-group seg-control" role="group" aria-label="Kecepatan">
-                    {[10, 30, 60, 120].map((s) => (
+                    {[5, 10, 30, 60].map((s) => (
                       <button key={s} className={`btn ${people.speed === s ? "btn-secondary" : "btn-outline-secondary"}`} onClick={() => people.setSpeed(s)}>{s}×</button>
                     ))}
                   </div>
@@ -292,27 +334,69 @@ function MapInner() {
                     hourIndex={mode === "people" ? null : hour}
                     view={view}
                     highlight={highlight}
-                    peopleMode={mode === "people"}
+                    peopleMode={mode !== "heat"}
+                    overlayImage={mode === "standing" ? sImg.url : null}
+                    legendOverride={mode === "standing" ? (
+                      <>
+                        <div className="fw-semibold mb-1" style={{ color: "var(--text-primary)" }}>1 titik = 1 pengunjung berdiri di satu lokasi</div>
+                        <div className="d-flex flex-wrap gap-2">
+                          {([1, 2] as const).map((a) => <span key={a}><span className="legend-dot" style={{ background: STAND_COLOR[a] }} />{STAND_LABEL[a]}</span>)}
+                        </div>
+                        <div className="mt-1" style={{ fontSize: 11 }}>Makin pekat = makin banyak orang berdiri di situ</div>
+                      </>
+                    ) : undefined}
                     peopleDots={people.dots}
                     peopleTrail={people.trail}
                   >
+                    {mode === "standing" && (
+                      <div className="people-panel">
+                        <div className="text-body-secondary" style={{ fontSize: 11 }}>
+                          {sDay ? `${sDay.day}, ${new Date(sDate + "T00:00:00").toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" })}` : sDate}
+                          {sHour != null ? ` · ${String(sHour).padStart(2, "0")}:00–${String(sHour + 1).padStart(2, "0")}:00` : " · 08:00–22:00"}
+                        </div>
+                        <div className="d-flex align-items-baseline justify-content-between">
+                          <span className="count" style={{ fontSize: "1.45rem" }}>{sImg.loading && !sImg.url ? "…" : fmt(sImg.shown)}</span>
+                          <span className="text-body-secondary">titik</span>
+                        </div>
+                        {sDay && (
+                          <>
+                            <div className="text-body-secondary" style={{ fontSize: 11 }}>{fmt(sDay.visitors)} ID pengunjung yang berdiri · {fmt(sDay.take)} lokasi ambil produk</div>
+                            <div className="hour-bars" title="Jumlah titik per jam — klik untuk filter jam">
+                              {sDay.byHour.map((v, i) => {
+                                const max = Math.max(...sDay.byHour);
+                                return (
+                                  <button key={i} className={sHour === 8 + i ? "on" : ""} style={{ height: `${Math.max(8, (v / max) * 100)}%` }}
+                                    onClick={() => setSHour(sHour === 8 + i ? null : 8 + i)} aria-label={`${HOURS[i]}: ${fmt(v)} titik`} title={`${HOURS[i]} · ${fmt(v)} titik`} />
+                                );
+                              })}
+                            </div>
+                            <div className="d-flex justify-content-between text-body-secondary" style={{ fontSize: 10 }}><span>08</span><span>15</span><span>21</span></div>
+                            {sDate !== "2026-11-16" && <div className="small mt-1 text-body-secondary"><i className="bi bi-info-circle me-1" />Setelah periode laporan (10–16 Nov).</div>}
+                            {sDay.measuredShare < 0.95 && (
+                              <div className="small mt-1 text-warning-emphasis"><i className="bi bi-exclamation-triangle me-1" />{pct((1 - sDay.measuredShare) * 100, 0)} baris hari ini estimasi dan tidak digambar — titik lebih sedikit.</div>
+                            )}
+                          </>
+                        )}
+                        {sImg.error && <div className="text-danger small mt-1">Gagal memuat data: {sImg.error}</div>}
+                      </div>
+                    )}
                     {mode === "people" && (
                       <div className="people-panel">
-                        <div className="text-body-secondary" style={{ fontSize: 11 }}>Senin, 16 Nov 2026 · data posisi kamera</div>
+                        <div className="text-body-secondary" style={{ fontSize: 11 }}>Senin, 16 Nov 2026 · lintasan per pengunjung</div>
                         <div className="d-flex align-items-baseline justify-content-between">
                           <span className="clock">{fmtClock(people.time)}</span>
                           <span className="text-end"><span className="count">{people.loading ? "…" : fmt(people.active)}</span><span className="text-body-secondary"> orang</span></span>
                         </div>
                         {meta && (
                           <>
-                            <div className="hour-bars" title="Rata-rata pengunjung terdeteksi bersamaan per jam — klik untuk lompat">
+                            <div className="hour-bars" title="Jumlah lintasan pengunjung per jam — klik untuk lompat">
                               {meta.hours.map((h) => {
-                                const max = Math.max(...meta.hours.map((x) => x.avgActive));
+                                const max = Math.max(...meta.hours.map((x) => x.tracks));
                                 const on = Math.floor(people.time / 3600) === h.hour;
                                 return (
-                                  <button key={h.hour} className={on ? "on" : ""} style={{ height: `${Math.max(8, (h.avgActive / max) * 100)}%` }}
-                                    onClick={() => people.setTime(h.hour * 3600)} aria-label={`Jam ${h.hour}:00, rata-rata ${h.avgActive} orang`}
-                                    title={`${String(h.hour).padStart(2, "0")}:00 · rata-rata ${h.avgActive} orang bersamaan · puncak ${h.maxActive}`} />
+                                  <button key={h.hour} className={on ? "on" : ""} style={{ height: `${Math.max(8, (h.tracks / max) * 100)}%` }}
+                                    onClick={() => people.setTime(h.hour * 3600)} aria-label={`Jam ${h.hour}:00, ${h.tracks} lintasan`}
+                                    title={`${String(h.hour).padStart(2, "0")}:00 · ${fmt(h.tracks)} lintasan pengunjung`} />
                                 );
                               })}
                             </div>
