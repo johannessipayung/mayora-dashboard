@@ -6,6 +6,7 @@ import {
   HEAT_RAMP, aisleCount, aisleRank, aisleShare, fmt, heatColor, hourlyAvgPerDay, pct,
 } from "@/lib/metrics";
 import { Tooltip, TipRow, useTooltip } from "../Tooltip";
+import { ACTION_COLOR, ACTION_LABEL, type Dot } from "@/lib/people";
 
 type VB = { x: number; y: number; w: number; h: number };
 type GeoAisle = { name: string; hull: number[][]; shelves: number[][]; cx: number; cy: number; bbox: number[] };
@@ -65,12 +66,16 @@ type Props = {
   view?: VB | null; // target viewBox (dianimasikan)
   highlight?: string[] | null; // aisle yang ditonjolkan (tur)
   onViewChange?: (vb: VB) => void;
+  peopleMode?: boolean; // mode pergerakan orang: heatmap diredupkan
+  peopleDots?: Dot[];
+  peopleTrail?: Dot[];
   children?: React.ReactNode; // overlay (kartu tur, dsb)
 };
 
 export default function FloorplanMap({
   period, selected = null, onSelect, layers = DEFAULT_LAYERS, height = 640, mini = false,
   hourIndex = null, view = null, highlight = null, children,
+  peopleMode = false, peopleDots = [], peopleTrail = [],
 }: Props) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [vb, setVb] = useState<VB>(PRESETS.aisles.vb);
@@ -219,6 +224,7 @@ export default function FloorplanMap({
 
   const sorted = [...aisleData].sort((a, b) => (a.share ?? 0) - (b.share ?? 0));
   const badgeR = Math.max(26, Math.min(70, vb.w / (mini ? 30 : 40)));
+  const dotR = Math.max(7, Math.min(16, vb.w / 150));
 
   const routePts = TOP3.map((n) => {
     const a = G.aisles.find((x) => x.name === n)!;
@@ -279,7 +285,7 @@ export default function FloorplanMap({
               points={a.hull.map((p) => p.join(",")).join(" ")}
               style={{
                 fill,
-                fillOpacity: known ? 0.62 : undefined,
+                fillOpacity: known ? (peopleMode ? 0.16 : 0.62) : peopleMode ? 0.2 : undefined,
                 stroke: known && layers.heat ? heatColor(a.share) : undefined,
               }}
               onMouseEnter={() => setHover(a.name)}
@@ -302,7 +308,7 @@ export default function FloorplanMap({
                 rx={3}
                 style={{
                   fill: a.share != null && layers.heat ? heatColor(a.share) : "var(--map-unknown-stroke)",
-                  opacity: isDim(a.name) ? 0.2 : a.share != null ? 0.95 : 0.6,
+                  opacity: isDim(a.name) ? 0.2 : peopleMode ? 0.3 : a.share != null ? 0.95 : 0.6,
                 }} />
             )),
           )}
@@ -339,8 +345,21 @@ export default function FloorplanMap({
             );
           })}
 
+        {/* Orang (data posisi kamera) */}
+        {peopleMode && (
+          <g className="people-layer" pointerEvents="none">
+            {peopleTrail.map((d, i) => (
+              <circle key={"t" + i} cx={d.x} cy={d.y} r={dotR * 0.45} fill={ACTION_COLOR[d.a]} opacity={Math.max(0.05, d.o)} />
+            ))}
+            {peopleDots.map((d) => (
+              <circle key={d.id} cx={d.x} cy={d.y} r={d.a ? dotR * 1.25 : dotR} fill={ACTION_COLOR[d.a]}
+                stroke="var(--surface-1)" strokeWidth={dotR * 0.35} opacity={d.o} />
+            ))}
+          </g>
+        )}
+
         {/* Badge rank */}
-        {layers.badges &&
+        {layers.badges && !peopleMode &&
           aisleData
             .filter((a) => a.rank != null && a.share != null)
             .sort((a, b) => (b.rank ?? 0) - (a.rank ?? 0))
@@ -391,7 +410,18 @@ export default function FloorplanMap({
         </div>
       )}
 
-      {layers.heat && !mini && (
+      {peopleMode && (
+        <div className="map-legend">
+          <div className="fw-semibold mb-1" style={{ color: "var(--text-primary)" }}>1 titik = 1 pengunjung terdeteksi</div>
+          <div className="d-flex flex-wrap gap-2">
+            {ACTION_LABEL.map((l, i) => (
+              <span key={l}><span style={{ display: "inline-block", width: 10, height: 10, borderRadius: 5, background: ACTION_COLOR[i], marginRight: 4, verticalAlign: -1 }} />{l}</span>
+            ))}
+          </div>
+          <div className="mt-1" style={{ fontSize: 11 }}>Berhenti = ≥20 dtk di depan rak · Ambil = model deteksi ambil produk ≥40 dtk</div>
+        </div>
+      )}
+      {layers.heat && !mini && !peopleMode && (
         <div className="map-legend">
           <div className="fw-semibold" style={{ color: "var(--text-primary)" }}>Share aisle IN crossings · {PERIODS[period].label}</div>
           <div className="ramp">{HEAT_RAMP.map((c) => <span key={c} style={{ background: c }} />)}</div>

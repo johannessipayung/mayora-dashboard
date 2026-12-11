@@ -51,3 +51,10 @@ Semua halaman dan aset dashboard dikunci oleh `src/middleware.ts`; tanpa sesi va
 - Lokal: isi di `.env.local` (tidak ikut di-commit).
 - Vercel: *Project → Settings → Environment Variables*, lalu **Redeploy**.
 - Sesi berlaku 7 hari (cookie httpOnly). Mengganti password/secret otomatis mengeluarkan semua sesi lama. Tombol keluar ada di header.
+
+## Mode "Pergerakan orang" (Peta Aisle)
+- Sumber: `shopper_events_2026-11-16.parquet` (export `mayora_aeon_bsd_nov2026_16`), hanya baris `data_source = Measured` (1.343.069 dari 1.355.763 baris), 08:00–22:00 WIB.
+- Posisi = titik kaki pengunjung di denah (meter × 31,45 px/m dari `cameras_export.json`), diringkas per 10 detik (posisi terakhir tiap `visitor_id`), lalu dianimasikan dengan interpolasi antar frame.
+- File: `public/people/2026-11-16_HH.bin` (biner per jam) + `2026-11-16_meta.json`; dibuat oleh skrip ekspor Python dari parquet.
+- Warna titik mengikuti kolom `action`: Lewat / Berhenti / Ambil produk.
+- Catatan: satu orang bisa tercatat dengan >1 `visitor_id` (ID dipecah saat tracking terputus), jadi jumlah titik adalah ID terdeteksi, bukan hitungan unik orang.

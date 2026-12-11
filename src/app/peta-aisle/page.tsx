@@ -8,6 +8,7 @@ import FloorplanMap, { DEFAULT_LAYERS, PRESETS, focusBox, type Layers } from "@/
 import { AISLES, HOURS, PERIODS, REPORT, SLIDE_INSIGHTS, TOP3, type PeriodKey } from "@/data/insights";
 import { fmt, heatColor, hourlyAvgPerDay, pct } from "@/lib/metrics";
 import { usePeriod } from "@/lib/period-context";
+import { DAY_END, DAY_START, fmtClock, usePeopleMeta, usePeoplePlayback } from "@/lib/people";
 
 type VB = { x: number; y: number; w: number; h: number };
 
@@ -149,11 +150,19 @@ function MapInner() {
   const [hour, setHour] = useState<number | null>(null);
   const [playing, setPlaying] = useState(false);
   const [tour, setTour] = useState<number | null>(null);
+  const [mode, setMode] = useState<"heat" | "people">("heat");
+  const [trail, setTrail] = useState(true);
+  const people = usePeoplePlayback(mode === "people", { trail });
+  const meta = usePeopleMeta(mode === "people");
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
   const ins = SLIDE_INSIGHTS.find((s) => s.id === "map")!;
   const aisleNote = SLIDE_INSIGHTS.find((s) => s.id === "aisles")!;
 
   useEffect(() => {
+    if (params.get("mode") === "people") {
+      setMode("people");
+      people.setPlaying(true);
+    }
     const a = params.get("aisle");
     if (a) {
       setSelected(a);
@@ -186,6 +195,8 @@ function MapInner() {
   const goTour = (i: number | null) => {
     setTour(i);
     if (i == null) return;
+    setMode("heat");
+    people.setPlaying(false);
     const step = TOUR[i];
     setSelected(null);
     if (step.aisle) {
@@ -208,6 +219,17 @@ function MapInner() {
           {/* Toolbar */}
           <div className="card mb-3">
             <div className="card-body py-2 d-flex flex-wrap align-items-center gap-2">
+              <div className="btn-group seg-control mode-switch" role="group" aria-label="Mode peta">
+                <button className={`btn ${mode === "heat" ? "btn-secondary" : "btn-outline-secondary"}`}
+                  onClick={() => { setMode("heat"); people.setPlaying(false); }}>
+                  <i className="bi bi-thermometer-half me-1" />Heatmap aisle
+                </button>
+                <button className={`btn ${mode === "people" ? "btn-secondary" : "btn-outline-secondary"}`}
+                  onClick={() => { setMode("people"); setTour(null); setHour(null); setPlaying(false); people.setPlaying(true); }}>
+                  <i className="bi bi-people-fill me-1" />Pergerakan orang
+                </button>
+              </div>
+              <div className="vr d-none d-md-block" />
               <div className="btn-group seg-control" role="group" aria-label="Preset tampilan">
                 {Object.entries(PRESETS).map(([k, p]) => (
                   <button key={k} className="btn btn-outline-secondary" onClick={() => { setTour(null); setView({ ...p.vb }); }}>{p.label}</button>
@@ -219,7 +241,26 @@ function MapInner() {
               <div className="dropdown">
                 <LayerMenu layers={layers} setLayers={setLayers} />
               </div>
-              <div className="vr d-none d-md-block" />
+              {mode !== "people" && <div className="vr d-none d-md-block" />}
+              {mode === "people" ? (
+                <div className="d-flex align-items-center gap-2 w-100 pt-2 mt-1 border-top">
+                  <button className="btn btn-sm btn-brand" onClick={() => people.setPlaying(!people.playing)} title={people.playing ? "Jeda" : "Putar"}>
+                    <i className={`bi ${people.playing ? "bi-pause-fill" : "bi-play-fill"}`} />
+                  </button>
+                  <input type="range" className="form-range flex-grow-1" style={{ minWidth: 140 }} min={DAY_START} max={DAY_END - 10} step={10}
+                    value={Math.floor(people.time)} onChange={(e) => { people.setPlaying(false); people.setTime(Number(e.target.value)); }} aria-label="Waktu" />
+                  <span className="small fw-semibold text-nowrap" style={{ fontVariantNumeric: "tabular-nums" }}>{fmtClock(people.time)}</span>
+                  <div className="btn-group seg-control" role="group" aria-label="Kecepatan">
+                    {[10, 30, 60, 120].map((s) => (
+                      <button key={s} className={`btn ${people.speed === s ? "btn-secondary" : "btn-outline-secondary"}`} onClick={() => people.setSpeed(s)}>{s}×</button>
+                    ))}
+                  </div>
+                  <div className="form-check form-switch mb-0">
+                    <input className="form-check-input" type="checkbox" id="trail" checked={trail} onChange={(e) => setTrail(e.target.checked)} />
+                    <label className="form-check-label small" htmlFor="trail">Jejak 1 menit</label>
+                  </div>
+                </div>
+              ) : (
               <div className="d-flex align-items-center gap-2 flex-grow-1" style={{ minWidth: 260 }}>
                 <button className="btn btn-sm btn-outline-success" onClick={() => { if (hour == null) setHour(0); setPlaying(!playing); }}
                   title="Putar traffic per jam di pintu masuk">
@@ -234,6 +275,7 @@ function MapInner() {
                   <button className="btn btn-sm btn-link text-body-secondary p-0" onClick={() => { setHour(null); setPlaying(false); }} aria-label="Matikan mode jam"><i className="bi bi-x-circle" /></button>
                 )}
               </div>
+              )}
             </div>
           </div>
 
@@ -247,10 +289,39 @@ function MapInner() {
                     onSelect={pick}
                     layers={layers}
                     height="min(72vh, 760px)"
-                    hourIndex={hour}
+                    hourIndex={mode === "people" ? null : hour}
                     view={view}
                     highlight={highlight}
+                    peopleMode={mode === "people"}
+                    peopleDots={people.dots}
+                    peopleTrail={people.trail}
                   >
+                    {mode === "people" && (
+                      <div className="people-panel">
+                        <div className="text-body-secondary" style={{ fontSize: 11 }}>Senin, 16 Nov 2026 · data posisi kamera</div>
+                        <div className="d-flex align-items-baseline justify-content-between">
+                          <span className="clock">{fmtClock(people.time)}</span>
+                          <span className="text-end"><span className="count">{people.loading ? "…" : fmt(people.active)}</span><span className="text-body-secondary"> orang</span></span>
+                        </div>
+                        {meta && (
+                          <>
+                            <div className="hour-bars" title="Rata-rata pengunjung terdeteksi bersamaan per jam — klik untuk lompat">
+                              {meta.hours.map((h) => {
+                                const max = Math.max(...meta.hours.map((x) => x.avgActive));
+                                const on = Math.floor(people.time / 3600) === h.hour;
+                                return (
+                                  <button key={h.hour} className={on ? "on" : ""} style={{ height: `${Math.max(8, (h.avgActive / max) * 100)}%` }}
+                                    onClick={() => people.setTime(h.hour * 3600)} aria-label={`Jam ${h.hour}:00, rata-rata ${h.avgActive} orang`}
+                                    title={`${String(h.hour).padStart(2, "0")}:00 · rata-rata ${h.avgActive} orang bersamaan · puncak ${h.maxActive}`} />
+                                );
+                              })}
+                            </div>
+                            <div className="d-flex justify-content-between text-body-secondary" style={{ fontSize: 10 }}><span>08</span><span>15</span><span>21</span></div>
+                          </>
+                        )}
+                        {people.error && <div className="text-danger small mt-1">Gagal memuat data: {people.error}</div>}
+                      </div>
+                    )}
                     {tour != null && (
                       <div className="tour-card">
                         <div className="d-flex justify-content-between align-items-center mb-1">
