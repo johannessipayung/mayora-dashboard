@@ -53,6 +53,7 @@ export type StandingFilter = { date: string; stop: boolean; take: boolean; hour:
 export function useStandingImage(enabled: boolean, f: StandingFilter) {
   const [url, setUrl] = useState<string | null>(null);
   const [shown, setShown] = useState(0);
+  const [byAct, setByAct] = useState({ stop: 0, take: 0 });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -67,41 +68,49 @@ export function useStandingImage(enabled: boolean, f: StandingFilter) {
       const c = document.createElement("canvas");
       c.width = W; c.height = H;
       const ctx = c.getContext("2d")!;
-      const R = { 1: 4.5, 2: 3.2 } as const; // px denah (≈0,14 m / 0,10 m)
+      const R = { 1: 4.5, 2: 4.5 } as const; // px denah (≈0,14 m), sama untuk kedua jenis
       let count = 0;
       // hari ramai (≥300 rb titik) memakai opasitas lebih rendah agar kepadatan tetap terbaca
       let visible = 0;
       for (let i = 0; i < d.n; i++) if (((d.a[i] === 1 && f.stop) || (d.a[i] === 2 && f.take)) && (f.hour == null || d.h[i] === f.hour)) visible++;
       const k = Math.min(1, Math.sqrt(120000 / Math.max(1, visible)));
-      // Berhenti dulu, ambil produk di atasnya (lebih jarang)
-      for (const act of [1, 2] as const) {
-        if ((act === 1 && !f.stop) || (act === 2 && !f.take)) continue;
-        ctx.fillStyle = STAND_COLOR[act];
-        ctx.globalAlpha = (act === 1 ? 0.5 : 0.45) * Math.max(0.35, k);
-        const r = R[act];
-        ctx.beginPath();
-        for (let i = 0; i < d.n; i++) {
-          if (d.a[i] !== act) continue;
-          if (f.hour != null && d.h[i] !== f.hour) continue;
-          const x = d.xy[i * 2], y = d.xy[i * 2 + 1];
-          ctx.moveTo(x + r, y);
-          ctx.arc(x, y, r, 0, Math.PI * 2);
-          count++;
-          // isi per potongan: path raksasa (ratusan ribu lingkaran) bisa gagal digambar
-          if (count % 4000 === 0) { ctx.fill(); ctx.beginPath(); }
+      // Gambar kedua jenis secara berselang (urutan file sudah diacak), dalam potongan kecil,
+      // supaya tidak ada warna yang selalu menimpa warna lain.
+      const alpha = { 1: 0.5 * Math.max(0.35, k), 2: 0.5 * Math.max(0.35, k) };
+      const paths: Record<1 | 2, Path2D> = { 1: new Path2D(), 2: new Path2D() };
+      let inChunk = 0, nStop = 0, nTake = 0;
+      const flush = () => {
+        for (const act of [1, 2] as const) {
+          ctx.globalAlpha = alpha[act];
+          ctx.fillStyle = STAND_COLOR[act];
+          ctx.fill(paths[act]);
+          paths[act] = new Path2D();
         }
-        ctx.fill();
+        inChunk = 0;
+      };
+      for (let i = 0; i < d.n; i++) {
+        const act = d.a[i] as 1 | 2;
+        if ((act === 1 && !f.stop) || (act === 2 && !f.take)) continue;
+        if (f.hour != null && d.h[i] !== f.hour) continue;
+        const x = d.xy[i * 2], y = d.xy[i * 2 + 1], r = R[act];
+        paths[act].moveTo(x + r, y);
+        paths[act].arc(x, y, r, 0, Math.PI * 2);
+        count++;
+        if (act === 1) nStop++; else nTake++;
+        if (++inChunk >= 400) flush();
       }
+      flush();
       c.toBlob((b) => {
         if (cancelled || !b) return;
         made = URL.createObjectURL(b);
         setUrl((old) => { if (old) URL.revokeObjectURL(old); return made; });
         setShown(count);
+        setByAct({ stop: nStop, take: nTake });
         setLoading(false);
       }, "image/png");
     }).catch((e) => { if (!cancelled) { setError(String(e)); setLoading(false); } });
     return () => { cancelled = true; };
   }, [enabled, f.date, f.stop, f.take, f.hour]);
 
-  return { url: enabled ? url : null, shown, loading, error };
+  return { url: enabled ? url : null, shown, byAct, loading, error };
 }

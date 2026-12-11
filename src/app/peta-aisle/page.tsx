@@ -407,7 +407,11 @@ function MapInner() {
                         </div>
                         {sDay && (
                           <>
-                            <div className="text-body-secondary" style={{ fontSize: 11 }}>{fmt(sDay.visitors)} ID pengunjung yang berdiri · {fmt(sDay.take)} lokasi ambil produk</div>
+                            <div className="d-flex gap-3 my-1" style={{ fontSize: 12 }}>
+                              <span><span className="legend-dot" style={{ background: STAND_COLOR[1] }} />Berhenti <b>{fmt(sImg.byAct.stop)}</b></span>
+                              <span><span className="legend-dot" style={{ background: STAND_COLOR[2] }} />Ambil <b>{fmt(sImg.byAct.take)}</b></span>
+                            </div>
+                            <div className="text-body-secondary" style={{ fontSize: 11 }}>{fmt(sDay.visitors)} ID pengunjung yang berdiri (sepanjang hari)</div>
                             <div className="hour-bars" title="Jumlah titik per jam — klik untuk filter jam">
                               {sDay.byHour.map((v, i) => {
                                 const max = Math.max(...sDay.byHour);
