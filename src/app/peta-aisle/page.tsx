@@ -150,6 +150,37 @@ function MapInner() {
   const [playing, setPlaying] = useState(false);
   const [tour, setTour] = useState<number | null>(null);
   const [mode, setMode] = useState<"heat" | "people" | "standing">("heat");
+  const [full, setFull] = useState(false);
+  const [sideOpen, setSideOpen] = useState(true);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  const [tbH, setTbH] = useState(0);
+  useEffect(() => {
+    const el = toolbarRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setTbH(el.offsetHeight));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const toggleFull = (on: boolean) => {
+    setFull(on);
+    if (on) stageRef.current?.requestFullscreen?.().catch(() => {});
+    else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  };
+  useEffect(() => {
+    // keluar dari fullscreen browser (Esc) = keluar mode layar penuh
+    const onFs = () => { if (!document.fullscreenElement) setFull(false); };
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+      if (e.key === "f" || e.key === "F") setFull((f) => { const n = !f; if (n) stageRef.current?.requestFullscreen?.().catch(() => {}); else if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); return n; });
+      if (e.key === "Escape") setFull(false);
+    };
+    document.addEventListener("fullscreenchange", onFs);
+    window.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("fullscreenchange", onFs); window.removeEventListener("keydown", onKey); };
+  }, []);
+  useEffect(() => { document.body.classList.toggle("map-full-open", full); }, [full]);
   const [sDate, setSDate] = useState("2026-11-16");
   const [sStop, setSStop] = useState(true);
   const [sTake, setSTake] = useState(true);
@@ -192,6 +223,7 @@ function MapInner() {
 
   const pick = (n: string | null) => {
     setTour(null);
+    if (n) setSideOpen(true);
     setSelected(n);
   };
   const focus = (n: string) => {
@@ -223,8 +255,10 @@ function MapInner() {
       <PageHeader title="Peta Aisle Interaktif" sub={ins.headline} crumb="Peta Aisle" />
       <div className="app-content">
         <div className="container-fluid">
+          <div ref={stageRef} className={`map-stage ${full ? "map-full" : ""} ${full && !sideOpen ? "side-closed" : ""}`}
+            style={{ ["--tb-h" as string]: `${tbH}px` } as React.CSSProperties}>
           {/* Toolbar */}
-          <div className="card mb-3">
+          <div className="card mb-3 map-toolbar" ref={toolbarRef}>
             <div className="card-body py-2 d-flex flex-wrap align-items-center gap-2">
               <div className="btn-group seg-control mode-switch" role="group" aria-label="Mode peta">
                 <button className={`btn ${mode === "heat" ? "btn-secondary" : "btn-outline-secondary"}`}
@@ -251,6 +285,16 @@ function MapInner() {
               </button>
               <div className="dropdown">
                 <LayerMenu layers={layers} setLayers={setLayers} />
+              </div>
+              <div className="ms-auto d-flex gap-1 order-last-md">
+                {full && (
+                  <button className={`btn btn-sm ${sideOpen ? "btn-secondary" : "btn-outline-secondary"}`} onClick={() => setSideOpen(!sideOpen)} title="Tampilkan/sembunyikan panel aisle">
+                    <i className="bi bi-layout-sidebar-reverse" /> <span className="d-none d-lg-inline">Panel aisle</span>
+                  </button>
+                )}
+                <button className={`btn btn-sm ${full ? "btn-brand" : "btn-outline-secondary"}`} onClick={() => toggleFull(!full)} title={full ? "Keluar layar penuh (Esc)" : "Layar penuh (F)"}>
+                  <i className={`bi ${full ? "bi-fullscreen-exit" : "bi-arrows-fullscreen"}`} /> <span className="d-none d-lg-inline">{full ? "Keluar" : "Layar penuh"}</span>
+                </button>
               </div>
               {mode !== "people" && <div className="vr d-none d-md-block" />}
               {mode === "standing" ? (
@@ -322,7 +366,7 @@ function MapInner() {
           </div>
 
           <div className="row g-3">
-            <div className="col-xl-9">
+            <div className="col-xl-9 map-col">
               <div className="card">
                 <div className="card-body p-2">
                   <FloorplanMap
@@ -330,7 +374,7 @@ function MapInner() {
                     selected={selected}
                     onSelect={pick}
                     layers={layers}
-                    height="min(72vh, 760px)"
+                    height={full ? "100vh" : "min(72vh, 760px)"}
                     hourIndex={mode === "people" ? null : hour}
                     view={view}
                     highlight={highlight}
@@ -345,8 +389,8 @@ function MapInner() {
                         <div className="mt-1" style={{ fontSize: 11 }}>Makin pekat = makin banyak orang berdiri di situ</div>
                       </>
                     ) : undefined}
-                    peopleDots={people.dots}
-                    peopleTrail={people.trail}
+                    peopleDots={mode === "people" ? people.dots : []}
+                    peopleTrail={mode === "people" ? people.trail : []}
                   >
                     {mode === "standing" && (
                       <div className="people-panel">
@@ -432,26 +476,27 @@ function MapInner() {
                       </div>
                     )}
                   </FloorplanMap>
-                  <div className="d-flex flex-wrap justify-content-between gap-2 px-2 pt-2 small text-body-secondary">
+                  <div className="map-hints d-flex flex-wrap justify-content-between gap-2 px-2 pt-2 small text-body-secondary">
                     <span><i className="bi bi-mouse" /> Scroll untuk zoom · seret untuk geser · klik aisle untuk detail</span>
                     <span>Geometri aisle dari referensi rak AEON BSD; warna = share {PERIODS[period].label}</span>
                   </div>
                 </div>
               </div>
             </div>
-            <div className="col-xl-3">
+            <div className="col-xl-3 side-col">
               {selected ? (
                 <AisleDetail name={selected} period={period} onClose={() => setSelected(null)} onFocus={() => focus(selected)} />
               ) : (
                 <AisleList period={period} selected={selected} onPick={(n) => { pick(n); focus(n); }} />
               )}
             </div>
-            <div className="col-12">
+            <div className="col-12 below-map">
               <KeyAction label="Key action taken">{ins.action}</KeyAction>
               <div className="alert alert-light border small mt-2 mb-0">
                 <i className="bi bi-info-circle me-1" />{aisleNote.note}
               </div>
             </div>
+          </div>
           </div>
         </div>
       </div>

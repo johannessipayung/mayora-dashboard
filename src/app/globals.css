@@ -1559,3 +1559,68 @@ body {
 .date-chip .dow { font-size: 10px; font-weight: 700; }
 .date-chip .dnum { font-size: 0.9rem; font-weight: 700; }
 .date-chip.on { border-color: var(--brand); box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand) 25%, transparent); }
+
+/* ---------- Layar penuh peta: peta memenuhi layar, kontrol mengambang ---------- */
+.map-full {
+  position: fixed;
+  inset: 0;
+  z-index: 1080;
+  background: var(--map-bg, var(--app-bg));
+  overflow: hidden;
+}
+body.map-full-open { overflow: hidden; }
+.map-full > .row { margin: 0; height: 100%; }
+.map-full .map-col {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  padding: 0;
+}
+.map-full .map-col > .card { height: 100%; border: 0; border-radius: 0; box-shadow: none; background: transparent; }
+.map-full .map-col > .card > .card-body { padding: 0 !important; height: 100%; }
+.map-full .map-shell { border-radius: 0; }
+.map-full .map-hints,
+.map-full .below-map { display: none !important; }
+
+/* toolbar mengambang di atas */
+.map-full .map-toolbar {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  right: 12px;
+  z-index: 30;
+  margin: 0 !important;
+  border: 1px solid var(--tooltip-border);
+  background: color-mix(in srgb, var(--surface-1) 90%, transparent);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.14);
+}
+/* panel aisle mengambang di kanan */
+.map-full .side-col {
+  position: absolute;
+  right: 12px;
+  top: calc(var(--tb-h) + 24px);
+  bottom: 12px;
+  width: 340px;
+  max-width: calc(100vw - 24px);
+  padding: 0;
+  z-index: 25;
+  overflow: auto;
+  border-radius: 16px;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.16);
+  scrollbar-width: thin;
+}
+.map-full .side-col > .card { margin: 0 !important; background: color-mix(in srgb, var(--surface-1) 94%, transparent); backdrop-filter: blur(10px); }
+.map-full.side-closed .side-col { display: none; }
+/* overlay di dalam peta digeser ke bawah toolbar */
+.map-full .people-panel,
+.map-full .tour-card { top: calc(var(--tb-h) + 24px); }
+.map-full .map-controls { top: calc(var(--tb-h) + 24px); right: 364px; }
+.map-full.side-closed .map-controls { right: 12px; }
+.map-full .map-legend { left: 12px; bottom: 12px; box-shadow: 0 6px 20px rgba(15, 23, 42, 0.12); }
+.map-full .map-hourbar { bottom: 12px; }
+@media (max-width: 767.98px) {
+  .map-full .side-col { width: auto; left: 12px; top: auto; height: 45vh; }
+  .map-full .map-controls { right: 12px; }
+}
