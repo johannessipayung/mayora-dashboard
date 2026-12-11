@@ -1,0 +1,341 @@
+"use client";
+import { Suspense, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import PageHeader from "@/components/PageHeader";
+import KeyAction from "@/components/KeyAction";
+import FloorplanMap, { DEFAULT_LAYERS, PRESETS, focusBox, type Layers } from "@/components/map/FloorplanMap";
+import { AISLES, HOURS, PERIODS, REPORT, SLIDE_INSIGHTS, TOP3, type PeriodKey } from "@/data/insights";
+import { fmt, heatColor, hourlyAvgPerDay, pct } from "@/lib/metrics";
+import { usePeriod } from "@/lib/period-context";
+
+type VB = { x: number; y: number; w: number; h: number };
+
+const AISLE_FACTS: Record<string, string[]> = {
+  "Cold Beverage & Cut Fruit": [
+    "Aisle #1 di setiap periode — 1,2x traffic Dairy (#2).",
+    "Share tertinggi di Mon–Thu (12,70%); jadikan hero aisle dan titik peluncuran aktivasi Mayora baru.",
+    "Cek visibilitas display, stok, dan halangan di sini lebih dulu.",
+  ],
+  Dairy: [
+    "Satu-satunya aisle top 10 yang lebih ramai di Fri–Sun (share naik ke 10,02%).",
+    "Menarik 4,7x traffic Cereal & Milk (#12, 2,09%) — tempat yang lebih baik untuk promosi susu Mayora seperti Collagena.",
+    "Jadwalkan dorongan Collagena di Dairy pada Fri–Sun.",
+  ],
+  "Premium & Import Fruits": [
+    "#3 di setiap periode; bersama Cold Beverage & Dairy = 26,2% aisle traffic (208.818 crossings).",
+    "Titik terakhir rute inspeksi Cold Beverage → Dairy → Premium Fruits.",
+  ],
+  "Cereal & Milk": [
+    "Rank #12 gabungan (2,09%) — lokasi promosi susu saat ini.",
+    "Dairy menarik 4,7x traffic aisle ini: pindahkan promosi Collagena ke Dairy.",
+  ],
+};
+
+const BUSIER: Record<string, string> = {
+  Weekdays: "Lebih ramai Mon–Thu", Weekend: "Lebih ramai Fri–Sun", "About the same": "Kurang lebih sama",
+};
+
+const TOUR = [
+  { title: "Tiga aisle yang sama memimpin di setiap periode", aisle: null as string | null,
+    text: `Cold Beverage & Cut Fruit, Dairy, dan Premium & Import Fruits bersama-sama = ${pct(TOP3.share)} aisle traffic (${fmt(TOP3.count)} dari ${fmt(REPORT.aisleCrossings.combined)} crossings).` },
+  { title: "#1 Cold Beverage & Cut Fruit — hero aisle", aisle: "Cold Beverage & Cut Fruit",
+    text: "11,95% crossing gabungan (95.411), 1,2x Dairy. #1 di Mon–Thu maupun Fri–Sun. Cek visibilitas, stok, dan halangan di sini lebih dulu." },
+  { title: "#2 Dairy — rumah baru promosi susu", aisle: "Dairy",
+    text: "9,92% gabungan; satu-satunya top 10 yang lebih ramai di Fri–Sun (10,02%). 4,7x traffic Cereal & Milk — pindahkan Collagena ke sini." },
+  { title: "#3 Premium & Import Fruits", aisle: "Premium & Import Fruits",
+    text: "4,29% gabungan (34.244 crossings), stabil di posisi #3 di kedua periode." },
+  { title: "Rute inspeksi di jam puncak", aisle: null,
+    text: "Telusuri Cold Beverage → Dairy → Premium Fruits pada puncak 20:00–21:00 (plus 16:00 di Fri–Sun) untuk cek visibilitas display, stok, dan halangan." },
+];
+const TOP3_NAMES = ["Cold Beverage & Cut Fruit", "Dairy", "Premium & Import Fruits"];
+
+function AisleDetail({ name, period, onClose, onFocus }: { name: string; period: PeriodKey; onClose: () => void; onFocus: () => void }) {
+  const row = AISLES.find((a) => a.name === name);
+  const facts = AISLE_FACTS[name];
+  return (
+    <div className="card h-100">
+      <div className="card-header d-flex justify-content-between align-items-start gap-2">
+        <div>
+          <div className="small text-body-secondary">{row ? `Rank gabungan #${row.rank}` : "Di luar top 10"}</div>
+          <h3 className="card-title mb-0">{name}</h3>
+        </div>
+        <button className="btn btn-sm btn-link text-body-secondary" onClick={onClose} aria-label="Tutup detail"><i className="bi bi-x-lg" /></button>
+      </div>
+      <div className="card-body">
+        {row ? (
+          <>
+            {(["combined", "weekday", "weekend"] as PeriodKey[]).map((p) => {
+              const s = p === "combined" ? row.combined.share : row[p].share;
+              const c = p === "combined" ? row.combined.count : row[p].count;
+              const r = p === "combined" ? row.rank : row[p].rank;
+              const color = p === "weekday" ? "var(--series-weekday)" : p === "weekend" ? "var(--series-weekend)" : heatColor(s);
+              return (
+                <div key={p} className={`mb-2 p-2 rounded ${period === p ? "bg-body-tertiary" : ""}`}>
+                  <div className="d-flex justify-content-between small">
+                    <span><span className={`period-dot ${p}`} />{PERIODS[p].label}{r ? ` · #${r}` : ""}</span>
+                    <span className="fw-semibold">{s != null ? pct(s, 2) : "—"}</span>
+                  </div>
+                  <div className="mini-bar"><span style={{ width: `${((s ?? 0) / 13) * 100}%`, background: color }} /></div>
+                  <div className="small text-body-secondary mt-1">{c != null ? `${fmt(c)} aisle IN crossings` : "Jumlah tidak dirinci di laporan"}</div>
+                </div>
+              );
+            })}
+            {row.busierOn && <div className="chip mb-3"><i className="bi bi-arrow-left-right" />{BUSIER[row.busierOn]}</div>}
+          </>
+        ) : (
+          <p className="small text-body-secondary">
+            Aisle ini tidak masuk top 10 di laporan, sehingga share-nya tidak dirinci (di bawah 2,57%, batas #10 Fish).
+          </p>
+        )}
+        {facts && (
+          <ul className="small ps-3 mb-3">
+            {facts.map((f) => <li key={f} className="mb-1">{f}</li>)}
+          </ul>
+        )}
+        <div className="d-flex gap-2 flex-wrap">
+          <button className="btn btn-sm btn-outline-primary" onClick={onFocus}><i className="bi bi-crosshair" /> Fokus di peta</button>
+          {row && row.rank <= 10 && <Link href="/ranking-aisle" className="btn btn-sm btn-outline-secondary"><i className="bi bi-bar-chart-steps" /> Ranking</Link>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function AisleList({ period, selected, onPick }: { period: PeriodKey; selected: string | null; onPick: (n: string) => void }) {
+  const rows = AISLES.filter((a) => (period === "combined" ? true : a[period].share != null))
+    .map((a) => ({ ...a, s: period === "combined" ? a.combined.share : a[period].share!, r: period === "combined" ? a.rank : a[period].rank! }))
+    .sort((a, b) => a.r - b.r);
+  return (
+    <div className="card h-100">
+      <div className="card-header">
+        <h3 className="card-title mb-0">Top aisle · {PERIODS[period].label}</h3>
+        <div className="card-subtitle-sm">Share dari {fmt(REPORT.aisleCrossings[period])} aisle IN crossings</div>
+      </div>
+      <ul className="list-group list-group-flush aisle-list">
+        {rows.map((a) => (
+          <li key={a.name} className={`list-group-item ${selected === a.name ? "active-row" : ""}`} onClick={() => onPick(a.name)}>
+            <div className="d-flex align-items-center">
+              <span className="rank-pill" style={{ background: heatColor(a.s), color: a.s > 8 ? "#fff" : "#191919" }}>{a.r}</span>
+              <span className="flex-grow-1 text-truncate" title={a.name}>{a.name}</span>
+              <span className="fw-semibold ms-2">{pct(a.s, 2)}</span>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <div className="card-footer small text-body-secondary">
+        Klik aisle di daftar atau di peta. Aisle abu-abu = di luar top 10 (tidak dirinci).
+      </div>
+    </div>
+  );
+}
+
+const LAYER_LABELS: { key: keyof Layers; label: string; icon: string }[] = [
+  { key: "heat", label: "Heatmap share", icon: "bi-thermometer-half" },
+  { key: "shelves", label: "Rak (shelf)", icon: "bi-grid-3x3" },
+  { key: "badges", label: "Nomor rank", icon: "bi-123" },
+  { key: "top3", label: "Outline top 3", icon: "bi-bounding-box" },
+  { key: "route", label: "Rute inspeksi", icon: "bi-signpost-split" },
+  { key: "entrances", label: "Pintu masuk", icon: "bi-door-open" },
+  { key: "checkout", label: "Kasir", icon: "bi-cart-check" },
+];
+
+function MapInner() {
+  const { period } = usePeriod();
+  const params = useSearchParams();
+  const [selected, setSelected] = useState<string | null>(null);
+  const [layers, setLayers] = useState<Layers>(DEFAULT_LAYERS);
+  const [view, setView] = useState<VB | null>(null);
+  const [hour, setHour] = useState<number | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const [tour, setTour] = useState<number | null>(null);
+  const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const ins = SLIDE_INSIGHTS.find((s) => s.id === "map")!;
+  const aisleNote = SLIDE_INSIGHTS.find((s) => s.id === "aisles")!;
+
+  useEffect(() => {
+    const a = params.get("aisle");
+    if (a) {
+      setSelected(a);
+      const b = focusBox(a);
+      if (b) setView(b);
+    }
+  }, [params]);
+
+  // pemutaran jam
+  useEffect(() => {
+    if (!playing) {
+      if (timer.current) clearInterval(timer.current);
+      return;
+    }
+    timer.current = setInterval(() => {
+      setHour((h) => (h == null || h >= HOURS.length - 1 ? 0 : h + 1));
+    }, 1100);
+    return () => { if (timer.current) clearInterval(timer.current); };
+  }, [playing]);
+
+  const pick = (n: string | null) => {
+    setTour(null);
+    setSelected(n);
+  };
+  const focus = (n: string) => {
+    const b = focusBox(n);
+    if (b) setView({ ...b });
+  };
+
+  const goTour = (i: number | null) => {
+    setTour(i);
+    if (i == null) return;
+    const step = TOUR[i];
+    setSelected(null);
+    if (step.aisle) {
+      setView(focusBox(step.aisle, 380));
+      setLayers((l) => ({ ...l, route: false, top3: true }));
+    } else {
+      setView({ ...PRESETS.aisles.vb });
+      setLayers((l) => ({ ...l, route: i === TOUR.length - 1, top3: true }));
+    }
+  };
+
+  const highlight = tour != null ? (TOUR[tour].aisle ? [TOUR[tour].aisle!] : TOP3_NAMES) : null;
+  const avg = hourlyAvgPerDay(period);
+
+  return (
+    <>
+      <PageHeader title="Peta Aisle Interaktif" sub={ins.headline} crumb="Peta Aisle" />
+      <div className="app-content">
+        <div className="container-fluid">
+          {/* Toolbar */}
+          <div className="card mb-3">
+            <div className="card-body py-2 d-flex flex-wrap align-items-center gap-2">
+              <div className="btn-group seg-control" role="group" aria-label="Preset tampilan">
+                {Object.entries(PRESETS).map(([k, p]) => (
+                  <button key={k} className="btn btn-outline-secondary" onClick={() => { setTour(null); setView({ ...p.vb }); }}>{p.label}</button>
+                ))}
+              </div>
+              <button className={`btn btn-sm ${tour != null ? "btn-outline-secondary" : "btn-brand"}`} onClick={() => goTour(tour == null ? 0 : null)}>
+                <i className={`bi ${tour != null ? "bi-stop-fill" : "bi-play-circle"}`} /> {tour != null ? "Akhiri tur" : "Tur insight top 3"}
+              </button>
+              <div className="dropdown">
+                <LayerMenu layers={layers} setLayers={setLayers} />
+              </div>
+              <div className="vr d-none d-md-block" />
+              <div className="d-flex align-items-center gap-2 flex-grow-1" style={{ minWidth: 260 }}>
+                <button className="btn btn-sm btn-outline-success" onClick={() => { if (hour == null) setHour(0); setPlaying(!playing); }}
+                  title="Putar traffic per jam di pintu masuk">
+                  <i className={`bi ${playing ? "bi-pause-fill" : "bi-play-fill"}`} />
+                </button>
+                <input type="range" className="form-range flex-grow-1" min={0} max={HOURS.length - 1} value={hour ?? 12}
+                  onChange={(e) => { setPlaying(false); setHour(Number(e.target.value)); }} aria-label="Jam" />
+                <span className="small fw-semibold text-nowrap" style={{ minWidth: 92 }}>
+                  {hour != null ? `${HOURS[hour]} · ${fmt(Math.round(avg[hour]))}` : "Jam: —"}
+                </span>
+                {hour != null && (
+                  <button className="btn btn-sm btn-link text-body-secondary p-0" onClick={() => { setHour(null); setPlaying(false); }} aria-label="Matikan mode jam"><i className="bi bi-x-circle" /></button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="row g-3">
+            <div className="col-xl-9">
+              <div className="card">
+                <div className="card-body p-2">
+                  <FloorplanMap
+                    period={period}
+                    selected={selected}
+                    onSelect={pick}
+                    layers={layers}
+                    height="min(72vh, 760px)"
+                    hourIndex={hour}
+                    view={view}
+                    highlight={highlight}
+                  >
+                    {tour != null && (
+                      <div className="tour-card">
+                        <div className="d-flex justify-content-between align-items-center mb-1">
+                          <span className="small text-body-secondary">Tur insight · {tour + 1}/{TOUR.length}</span>
+                          <button className="btn btn-sm btn-link text-body-secondary p-0" onClick={() => goTour(null)} aria-label="Tutup tur"><i className="bi bi-x-lg" /></button>
+                        </div>
+                        <div className="fw-bold mb-1">{TOUR[tour].title}</div>
+                        <div className="small mb-2">{TOUR[tour].text}</div>
+                        <div className="d-flex justify-content-between align-items-center">
+                          <div className="d-flex gap-1">
+                            {TOUR.map((_, i) => (
+                              <span key={i} onClick={() => goTour(i)} style={{ width: 8, height: 8, borderRadius: 4, cursor: "pointer", background: i === tour ? "var(--accent)" : "var(--axis)" }} />
+                            ))}
+                          </div>
+                          <div className="d-flex gap-2">
+                            <button className="btn btn-sm btn-outline-secondary" disabled={tour === 0} onClick={() => goTour(tour - 1)}><i className="bi bi-chevron-left" /></button>
+                            {tour < TOUR.length - 1 ? (
+                              <button className="btn btn-sm btn-primary" onClick={() => goTour(tour + 1)}>Lanjut <i className="bi bi-chevron-right" /></button>
+                            ) : (
+                              <button className="btn btn-sm btn-success" onClick={() => goTour(null)}>Selesai <i className="bi bi-check2" /></button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </FloorplanMap>
+                  <div className="d-flex flex-wrap justify-content-between gap-2 px-2 pt-2 small text-body-secondary">
+                    <span><i className="bi bi-mouse" /> Scroll untuk zoom · seret untuk geser · klik aisle untuk detail</span>
+                    <span>Geometri aisle dari referensi rak AEON BSD; warna = share {PERIODS[period].label}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div className="col-xl-3">
+              {selected ? (
+                <AisleDetail name={selected} period={period} onClose={() => setSelected(null)} onFocus={() => focus(selected)} />
+              ) : (
+                <AisleList period={period} selected={selected} onPick={(n) => { pick(n); focus(n); }} />
+              )}
+            </div>
+            <div className="col-12">
+              <KeyAction label="Key action taken">{ins.action}</KeyAction>
+              <div className="alert alert-light border small mt-2 mb-0">
+                <i className="bi bi-info-circle me-1" />{aisleNote.note}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function LayerMenu({ layers, setLayers }: { layers: Layers; setLayers: React.Dispatch<React.SetStateAction<Layers>> }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const close = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, []);
+  return (
+    <div ref={ref} className="position-relative">
+      <button className="btn btn-sm btn-outline-secondary" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <i className="bi bi-layers" /> Layer
+      </button>
+      {open && (
+        <div className="dropdown-menu show p-2 layer-toggle shadow" style={{ minWidth: 220 }}>
+          {LAYER_LABELS.map((l) => (
+            <div className="form-check form-switch" key={l.key}>
+              <input className="form-check-input" type="checkbox" id={`layer-${l.key}`} checked={layers[l.key]}
+                onChange={(e) => setLayers({ ...layers, [l.key]: e.target.checked })} />
+              <label className="form-check-label" htmlFor={`layer-${l.key}`}><i className={`bi ${l.icon} me-1`} />{l.label}</label>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function MapPage() {
+  return (
+    <Suspense fallback={null}>
+      <MapInner />
+    </Suspense>
+  );
+}

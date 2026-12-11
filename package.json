@@ -1,0 +1,26 @@
+{
+  "name": "mayora-traffic-dashboard",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Store Traffic & Aisle Insights — AEON BSD (Steering Committee Mayora, 20 Nov 2026)",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "next lint"
+  },
+  "dependencies": {
+    "admin-lte": "4.10.5",
+    "bootstrap-icons": "^1.13.1",
+    "next": "15.5.29",
+    "react": "19.1.1",
+    "react-dom": "19.1.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "typescript": "^5.6"
+  },
+  "engines": { "node": ">=18.18" }
+}
