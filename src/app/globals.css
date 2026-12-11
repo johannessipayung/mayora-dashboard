@@ -1669,3 +1669,25 @@ body.map-full-open { overflow: hidden; }
 /* di layar penuh panel mengikuti tinggi isinya, tidak dipaksa sampai bawah */
 .map-full .side-col { bottom: auto; max-height: calc(100vh - var(--tb-h) - 36px); }
 .side-col > .card > .card-header { padding-right: 50px; }
+
+/* ---------- Rak Mayora ---------- */
+.mayora-shelf { fill-opacity: 0.9; cursor: pointer; paint-order: stroke; transition: stroke-width .15s; }
+.mayora-shelf:hover { fill-opacity: 1; stroke: var(--text-primary) !important; }
+.mayora-shelf.sel { animation: mayora-pulse 1.4s ease-in-out infinite; }
+@keyframes mayora-pulse { 50% { fill-opacity: 0.45; } }
+.mayora-bar { position: relative; height: 6px; border-radius: 3px; margin: 4px 0 2px; overflow: hidden; background: transparent; }
+.mayora-bar span { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; }
+.cat-chip { font-size: 11px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--bs-border-color); background: var(--surface-1); }
+.cat-chip.on { background: var(--brand); border-color: var(--brand); color: #fff; }
+.side-tabs .btn { font-size: 12px; }
+.mayora-list .list-group-item { cursor: pointer; padding-top: 6px; padding-bottom: 6px; }
+.map-full .side-tabs { margin: 0 !important; padding: 8px 8px 0; background: color-mix(in srgb, var(--surface-1) 94%, transparent); border-radius: 16px 16px 0 0; }
+.map-full .side-tabs + .card { border-top-left-radius: 0; border-top-right-radius: 0; }
+/* tombol sembunyikan berada sejajar tab */
+.side-col .side-tabs { width: calc(100% - 38px) !important; }
+.side-hide { top: 0; right: calc(var(--bs-gutter-x, 1rem) * 0.5); }
+.map-full .side-col .side-tabs { width: 100% !important; padding-right: 46px; }
+.map-full .side-hide { top: 8px; right: 8px; }
+.side-col > .card > .card-header { padding-right: var(--bs-card-cap-padding-x, 1rem); }
+:root { --mayora-bar-bg: #d5d9e0; }
+[data-bs-theme="dark"] { --mayora-bar-bg: #3a404a; }

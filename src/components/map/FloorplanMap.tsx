@@ -8,6 +8,7 @@ import {
 } from "@/lib/metrics";
 import { Tooltip, TipRow, useTooltip } from "../Tooltip";
 import { ACTION_COLOR, ACTION_LABEL, type Dot, type Trail } from "@/lib/people";
+import { MAYORA_RED, MAYORA_SHELVES, mayoraStat, splitShelfName } from "@/lib/mayora";
 
 type VB = { x: number; y: number; w: number; h: number };
 type GeoAisle = { name: string; hull: number[][]; shelves: number[][]; cx: number; cy: number; bbox: number[] };
@@ -30,9 +31,10 @@ export type Layers = {
   route: boolean;
   entrances: boolean;
   checkout: boolean;
+  mayora: boolean;
 };
 export const DEFAULT_LAYERS: Layers = {
-  heat: true, shelves: true, badges: true, top3: true, route: false, entrances: true, checkout: false,
+  heat: true, shelves: true, badges: true, top3: true, route: false, entrances: true, checkout: false, mayora: true,
 };
 
 const TOP3 = ["Cold Beverage & Cut Fruit", "Dairy", "Premium & Import Fruits"];
@@ -72,6 +74,11 @@ type Props = {
   peopleTrail?: Trail[];
   overlayImage?: string | null; // gambar titik (mode titik berdiri), seukuran denah
   legendOverride?: React.ReactNode;
+  mayoraDate?: string; // tanggal statistik rak Mayora di tooltip
+  mayoraSelected?: string | null;
+  onMayoraSelect?: (name: string | null) => void;
+  mayoraCategory?: string | null;
+  dimHeat?: boolean; // redupkan heatmap & badge (fokus rak Mayora)
   children?: React.ReactNode; // overlay (kartu tur, dsb)
 };
 
@@ -79,6 +86,7 @@ export default function FloorplanMap({
   period, selected = null, onSelect, layers = DEFAULT_LAYERS, height = 640, mini = false,
   hourIndex = null, view = null, highlight = null, children,
   peopleMode = false, peopleDots = [], peopleTrail = [], overlayImage = null, legendOverride,
+  mayoraDate = "2026-11-16", mayoraSelected = null, onMayoraSelect, mayoraCategory = null, dimHeat = false,
 }: Props) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [vb, setVb] = useState<VB>(PRESETS.aisles.vb);
@@ -288,7 +296,7 @@ export default function FloorplanMap({
               points={a.hull.map((p) => p.join(",")).join(" ")}
               style={{
                 fill,
-                fillOpacity: known ? (peopleMode ? 0.16 : 0.62) : peopleMode ? 0.2 : undefined,
+                fillOpacity: known ? (peopleMode || dimHeat ? 0.16 : 0.62) : peopleMode || dimHeat ? 0.2 : undefined,
                 stroke: known && layers.heat ? heatColor(a.share) : undefined,
               }}
               onMouseEnter={() => setHover(a.name)}
@@ -311,7 +319,7 @@ export default function FloorplanMap({
                 rx={3}
                 style={{
                   fill: a.share != null && layers.heat ? heatColor(a.share) : "var(--map-unknown-stroke)",
-                  opacity: isDim(a.name) ? 0.2 : peopleMode ? 0.3 : a.share != null ? 0.95 : 0.6,
+                  opacity: isDim(a.name) ? 0.2 : peopleMode || dimHeat ? 0.3 : a.share != null ? 0.95 : 0.6,
                 }} />
             )),
           )}
@@ -366,8 +374,42 @@ export default function FloorplanMap({
           </g>
         )}
 
+        {/* Rak Mayora */}
+        {layers.mayora && (
+          <g className="mayora-layer">
+            {MAYORA_SHELVES.filter((s) => !mayoraCategory || s.category === mayoraCategory).map((s) => {
+              const sel = mayoraSelected === s.name;
+              const st = mayoraStat(s, mayoraDate);
+              const { label, id } = splitShelfName(s.name);
+              return (
+                <polygon key={s.name} points={s.poly.map((p) => p.join(",")).join(" ")}
+                  className={`mayora-shelf ${sel ? "sel" : ""}`}
+                  style={{ fill: MAYORA_RED, stroke: sel ? "var(--text-primary)" : "#fff", strokeWidth: sel ? Math.max(4, vb.w / 260) : Math.max(2, vb.w / 600) }}
+                  onMouseMove={(e) => !drag.current?.moved && show(e, (
+                    <>
+                      <div className="fw-bold d-flex align-items-center gap-1">
+                        <img src="/brand/mayora-logo.png" alt="" width={14} height={16} />{label}
+                      </div>
+                      <div className="text-body-secondary mb-1" style={{ fontSize: 11 }}>Rak #{id} · kategori Mayora: {s.category}</div>
+                      <TipRow k="Pengunjung lewat" v={fmt(st.lewat)} />
+                      <TipRow k="Berhenti" v={`${fmt(st.berhenti)}${st.lewat ? ` (${pct((st.berhenti / st.lewat) * 100, 0)})` : ""}`} />
+                      <TipRow k="Ambil produk" v={fmt(st.ambil)} />
+                      {st.durasi != null && <TipRow k="Median lama berhenti" v={`${st.durasi.toLocaleString("id-ID")} dtk`} />}
+                      <div className="text-body-secondary mt-1" style={{ fontSize: 11 }}>
+                        {new Date(mayoraDate + "T00:00:00").toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "short" })} · ID pengunjung unik
+                      </div>
+                    </>
+                  ))}
+                  onMouseLeave={() => hide()}
+                  onClick={(e) => { e.stopPropagation(); if (drag.current?.moved) return; onMayoraSelect?.(sel ? null : s.name); }}
+                />
+              );
+            })}
+          </g>
+        )}
+
         {/* Badge rank */}
-        {layers.badges && !peopleMode &&
+        {layers.badges && !peopleMode && !dimHeat &&
           aisleData
             .filter((a) => a.rank != null && a.share != null)
             .sort((a, b) => (b.rank ?? 0) - (a.rank ?? 0))
@@ -430,7 +472,7 @@ export default function FloorplanMap({
           <div className="mt-1" style={{ fontSize: 11 }}>Berhenti = ≥20 dtk di depan rak · Ambil = model deteksi ambil produk ≥40 dtk</div>
         </div>
       )}
-      {layers.heat && !mini && !peopleMode && (
+      {layers.heat && !mini && !peopleMode && !legendOverride && (
         <div className="map-legend">
           <div className="fw-semibold" style={{ color: "var(--text-primary)" }}>Share aisle IN crossings · {PERIODS[period].label}</div>
           <div className="ramp">{HEAT_RAMP.map((c) => <span key={c} style={{ background: c }} />)}</div>

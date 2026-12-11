@@ -63,3 +63,8 @@ Tiga mode di toolbar: **Heatmap aisle**, **Pergerakan orang**, **Titik berdiri**
 - 1 titik = 1 `visitor_id` yang berdiri di satu lokasi (sel 0,5 m), digambar di posisi rata-ratanya. Filter: tanggal, Berhenti/Ambil produk, jam.
 - File: `public/standing/YYYY-MM-DD.bin` (format `STD1`) + `meta.json`. 23–24 Nov punya porsi baris estimasi tinggi (10–23%) yang tidak digambar.
 - Hanya 16 Nov yang masuk periode laporan (10–16 Nov).
+
+### Rak Mayora
+- 41 rak dari `core_roi_area_categories` × `core_mayora_categories` (Biscuits, Snacks, Beverages, Home Care), poligon dari `core_roi_areas` → `src/data/mayora-shelves.json`.
+- Statistik per rak per tanggal (16–30 Nov): ID pengunjung unik yang tercatat di rak itu (lewat), yang `Stop` (berhenti), yang `Take` (ambil), dan median `time_at_shelf_seconds` untuk Stop; baris `Measured`, 08–22 WIB.
+- Layer "Rak Mayora" (menu Layer) + tab "Rak Mayora" di panel samping: filter kategori, klik untuk zoom ke rak. Di mode Titik berdiri angkanya mengikuti tanggal yang dipilih; mode lain memakai 16 Nov.
