@@ -92,6 +92,10 @@ function Shell({ children }: { children: React.ReactNode }) {
     document.addEventListener("fullscreenchange", on);
     return () => document.removeEventListener("fullscreenchange", on);
   }, []);
+  const logout = async () => {
+    await fetch("/api/logout", { method: "POST" }).catch(() => {});
+    window.location.assign("/login");
+  };
   const toggleFs = () => {
     if (document.fullscreenElement) document.exitFullscreen();
     else document.documentElement.requestFullscreen?.();
@@ -120,6 +124,9 @@ function Shell({ children }: { children: React.ReactNode }) {
             <ThemeToggle />
             <button className="icon-btn d-none d-md-inline-grid" onClick={toggleFs} aria-label="Layar penuh">
               <i className={`bi ${fullscreen ? "bi-fullscreen-exit" : "bi-arrows-fullscreen"}`} />
+            </button>
+            <button className="icon-btn" onClick={logout} aria-label="Keluar" title="Keluar">
+              <i className="bi bi-box-arrow-right" />
             </button>
           </div>
         </div>
@@ -186,6 +193,8 @@ function Shell({ children }: { children: React.ReactNode }) {
 }
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  if (pathname === "/login") return <>{children}</>;
   return (
     <PeriodProvider>
       <Shell>{children}</Shell>

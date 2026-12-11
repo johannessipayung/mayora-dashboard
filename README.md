@@ -39,3 +39,15 @@ Catatan: rekomendasi berbasis traffic saja; konfirmasi dengan data penjualan seb
 ## CI/CD
 - **CI (GitHub Actions)** — `.github/workflows/ci.yml` menjalankan `npm ci` + `npm run build` (termasuk type-check) di setiap push/PR ke `main`.
 - **CD (Vercel Git Integration)** — project Vercel yang terhubung ke repo ini otomatis men-deploy setiap push ke `main` ke production, dan setiap PR/branch lain ke preview URL.
+
+## Login (proteksi password)
+Semua halaman dan aset dashboard dikunci oleh `src/middleware.ts`; tanpa sesi valid pengunjung diarahkan ke `/login`.
+
+| Env var | Wajib | Keterangan |
+|---|---|---|
+| `DASHBOARD_PASSWORD` | ya | Password untuk masuk. Tanpa ini login ditolak (fail-closed). |
+| `AUTH_SECRET` | disarankan | String acak panjang untuk menandatangani cookie sesi (`openssl rand -hex 32`). |
+
+- Lokal: isi di `.env.local` (tidak ikut di-commit).
+- Vercel: *Project → Settings → Environment Variables*, lalu **Redeploy**.
+- Sesi berlaku 7 hari (cookie httpOnly). Mengganti password/secret otomatis mengeluarkan semua sesi lama. Tombol keluar ada di header.

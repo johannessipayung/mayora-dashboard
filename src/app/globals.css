@@ -1469,3 +1469,33 @@ body {
   color: rgba(255, 255, 255, 0.55);
   margin-bottom: 2px;
 }
+
+/* ---------- Login ---------- */
+.login-page {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 1.5rem;
+  background:
+    radial-gradient(800px 400px at 100% 0%, rgba(234, 60, 61, 0.14), transparent 60%),
+    radial-gradient(700px 380px at 0% 100%, rgba(37, 125, 224, 0.12), transparent 60%),
+    var(--app-bg);
+}
+.login-card {
+  width: min(420px, 100%);
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: 20px;
+  padding: 2rem;
+  box-shadow: var(--shadow-md);
+}
+.login-title {
+  font-size: 1.45rem;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  margin-bottom: 0.35rem;
+}
+.login-card .form-control {
+  border-radius: 10px 0 0 10px;
+  padding: 0.6rem 0.8rem;
+}
