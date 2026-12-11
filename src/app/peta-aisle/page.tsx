@@ -255,7 +255,7 @@ function MapInner() {
       <PageHeader title="Peta Aisle Interaktif" sub={ins.headline} crumb="Peta Aisle" />
       <div className="app-content">
         <div className="container-fluid">
-          <div ref={stageRef} className={`map-stage ${full ? "map-full" : ""} ${full && !sideOpen ? "side-closed" : ""}`}
+          <div ref={stageRef} className={`map-stage ${full ? "map-full" : ""} ${!sideOpen ? "side-closed" : ""}`}
             style={{ ["--tb-h" as string]: `${tbH}px` } as React.CSSProperties}>
           {/* Toolbar */}
           <div className="card mb-3 map-toolbar" ref={toolbarRef}>
@@ -287,11 +287,9 @@ function MapInner() {
                 <LayerMenu layers={layers} setLayers={setLayers} />
               </div>
               <div className="ms-auto d-flex gap-1 order-last-md">
-                {full && (
-                  <button className={`btn btn-sm ${sideOpen ? "btn-secondary" : "btn-outline-secondary"}`} onClick={() => setSideOpen(!sideOpen)} title="Tampilkan/sembunyikan panel aisle">
-                    <i className="bi bi-layout-sidebar-reverse" /> <span className="d-none d-lg-inline">Panel aisle</span>
-                  </button>
-                )}
+                <button className={`btn btn-sm ${sideOpen ? "btn-secondary" : "btn-outline-secondary"}`} onClick={() => setSideOpen(!sideOpen)} title="Tampilkan/sembunyikan panel aisle">
+                  <i className="bi bi-layout-sidebar-reverse" /> <span className="d-none d-lg-inline">Panel aisle</span>
+                </button>
                 <button className={`btn btn-sm ${full ? "btn-brand" : "btn-outline-secondary"}`} onClick={() => toggleFull(!full)} title={full ? "Keluar layar penuh (Esc)" : "Layar penuh (F)"}>
                   <i className={`bi ${full ? "bi-fullscreen-exit" : "bi-arrows-fullscreen"}`} /> <span className="d-none d-lg-inline">{full ? "Keluar" : "Layar penuh"}</span>
                 </button>
@@ -366,7 +364,7 @@ function MapInner() {
           </div>
 
           <div className="row g-3">
-            <div className="col-xl-9 map-col">
+            <div className={`${sideOpen ? "col-xl-9" : "col-12"} map-col`}>
               <div className="card">
                 <div className="card-body p-2">
                   <FloorplanMap
@@ -392,6 +390,11 @@ function MapInner() {
                     peopleDots={mode === "people" ? people.dots : []}
                     peopleTrail={mode === "people" ? people.trail : []}
                   >
+                    {!sideOpen && (
+                      <button className="side-reopen" onClick={() => setSideOpen(true)} title="Tampilkan panel aisle">
+                        <i className="bi bi-chevron-bar-left" /><span>Aisle</span>
+                      </button>
+                    )}
                     {mode === "standing" && (
                       <div className="people-panel">
                         <div className="text-body-secondary" style={{ fontSize: 11 }}>
@@ -483,13 +486,18 @@ function MapInner() {
                 </div>
               </div>
             </div>
+            {sideOpen && (
             <div className="col-xl-3 side-col">
+              <button className="side-hide" onClick={() => setSideOpen(false)} title="Sembunyikan panel" aria-label="Sembunyikan panel aisle">
+                <i className="bi bi-chevron-bar-right" />
+              </button>
               {selected ? (
                 <AisleDetail name={selected} period={period} onClose={() => setSelected(null)} onFocus={() => focus(selected)} />
               ) : (
                 <AisleList period={period} selected={selected} onPick={(n) => { pick(n); focus(n); }} />
               )}
             </div>
+            )}
             <div className="col-12 below-map">
               <KeyAction label="Key action taken">{ins.action}</KeyAction>
               <div className="alert alert-light border small mt-2 mb-0">
