@@ -391,7 +391,6 @@ function MapInner() {
   const [sideOpen, setSideOpen] = useState(true);
   const [cmp, setCmp] = useState<string | null>(null);
   const [mColor, setMColor] = useState<MColor>("brand");
-  const [copied, setCopied] = useState(false);
   const stageRef = useRef<HTMLDivElement>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
   const [tbH, setTbH] = useState(0);
@@ -447,9 +446,6 @@ function MapInner() {
     window.history.replaceState(window.history.state, "", qs ? `?${qs}` : window.location.pathname);
   }, [mode, sDate, cmp, sideTab, mayoraSel, mayoraCat, mColor, selected]);
   useEffect(() => { if (!cmp && mColor === "delta") setMColor("index"); }, [cmp, mColor]);
-  const copyLink = () => {
-    navigator.clipboard?.writeText(window.location.href).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1800); }).catch(() => {});
-  };
   const mayoraFill = useMemo(() => {
     if (mColor === "brand") return null;
     const o: Record<string, string> = {};
@@ -612,9 +608,6 @@ function MapInner() {
                 <LayerMenu layers={layers} setLayers={setLayers} />
               </div>
               <div className="ms-auto d-flex gap-1 order-last-md">
-                <button className={`btn btn-sm ${copied ? "btn-success" : "btn-outline-secondary"}`} onClick={copyLink} title="Salin link tampilan ini (mode, tanggal, rak terpilih)">
-                  <i className={`bi ${copied ? "bi-check2" : "bi-link-45deg"}`} /> <span className="d-none d-lg-inline">{copied ? "Tersalin" : "Salin link"}</span>
-                </button>
                 <button className={`btn btn-sm ${sideOpen ? "btn-secondary" : "btn-outline-secondary"}`} onClick={() => setSideOpen(!sideOpen)} title="Tampilkan/sembunyikan panel aisle">
                   <i className="bi bi-layout-sidebar-reverse" /> <span className="d-none d-lg-inline">Panel aisle</span>
                 </button>

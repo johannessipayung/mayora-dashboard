@@ -74,4 +74,4 @@ Tiga mode di toolbar: **Heatmap aisle**, **Pergerakan orang**, **Titik berdiri**
 - Warna rak di peta: Merah (default), Indeks (sekuensial), atau Perubahan vs tanggal banding (diverging oranye = turun, ungu = naik).
 
 ### Link tampilan
-- Mode, tanggal, tanggal banding, rak/kategori Mayora, warna rak, dan aisle terpilih disimpan di URL (`?mode=standing&date=2026-11-28&rak=…`). Tombol "Salin link" menyalinnya.
+- Mode, tanggal, tanggal banding, rak/kategori Mayora, warna rak, dan aisle terpilih disimpan di URL (`?mode=standing&date=2026-11-28&rak=…`).
