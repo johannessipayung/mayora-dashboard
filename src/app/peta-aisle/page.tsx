@@ -1,5 +1,6 @@
 "use client";
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { TipRow } from "@/components/Tooltip";
 import { useSearchParams } from "next/navigation";
 import PageHeader from "@/components/PageHeader";
 import KeyAction from "@/components/KeyAction";
@@ -7,9 +8,12 @@ import FloorplanMap, { DEFAULT_LAYERS, PRESETS, focusBox, type Layers } from "@/
 import { AISLES, HOURS, PERIODS, REPORT, SLIDE_INSIGHTS, TOP3, type PeriodKey } from "@/data/insights";
 import { fmt, heatColor, hourlyAvgPerDay, pct } from "@/lib/metrics";
 import { usePeriod } from "@/lib/period-context";
-import { MAYORA_CATEGORIES, MAYORA_RED, MAYORA_SHELVES, mayoraFocusBox, mayoraStat, splitShelfName } from "@/lib/mayora";
+import {
+  BENCH, DATES, DIV_RAMP, INDEX_RAMP, MAYORA_CATEGORIES, MAYORA_RED, MAYORA_SHELVES, MIN_LEWAT, deltaColor, fmtDate, groupRate,
+  indexColor, mayoraFocusBox, mayoraStat, splitShelfName, stopIndex, stopRate, takeRate,
+} from "@/lib/mayora";
 import { STAND_COLOR, STAND_LABEL, useStandingImage, useStandingMeta } from "@/lib/standing";
-import { DAY_END, DAY_START, fmtClock, usePeopleMeta, usePeoplePlayback } from "@/lib/people";
+import { ACTION_COLOR, DAY_END, DAY_START, PEOPLE_DATE, fmtClock, usePeopleMeta, usePeoplePlayback } from "@/lib/people";
 
 type VB = { x: number; y: number; w: number; h: number };
 
@@ -142,13 +146,63 @@ const LAYER_LABELS: { key: keyof Layers; label: string; icon: string }[] = [
   { key: "mayora", label: "Rak Mayora", icon: "bi-star-fill" },
 ];
 
-function MayoraList({ date, selected, category, onCategory, onPick }: {
-  date: string; selected: string | null; category: string | null;
-  onCategory: (c: string | null) => void; onPick: (n: string) => void;
+type MColor = "brand" | "index" | "delta";
+type MSort = "berhenti" | "indeks" | "lewat" | "delta";
+const pctR = (r: number | null, d = 0) => (r == null ? "—" : pct(r * 100, d));
+const fmtIx = (ix: number | null) => (ix == null ? "—" : `${ix.toLocaleString("id-ID", { maximumFractionDigits: 2, minimumFractionDigits: 2 })}×`);
+const fmtDelta = (d: number | null) => (d == null ? "—" : `${d > 0 ? "+" : d < 0 ? "−" : "±"}${Math.abs(d).toLocaleString("id-ID", { maximumFractionDigits: 2, minimumFractionDigits: 2 })}`);
+function ixVerdict(ix: number | null) {
+  if (ix == null) return { t: "Terlalu sedikit pengunjung untuk dinilai", c: "text-body-secondary" };
+  if (ix >= 1.25) return { t: "Di atas rak rata-rata toko", c: "delta-up" };
+  if (ix <= 0.8) return { t: "Di bawah rak rata-rata toko", c: "delta-down" };
+  return { t: "Setara rak rata-rata toko", c: "text-body-secondary" };
+}
+
+function MayoraTools({ date, cmp, onDate, onCmp, color, onColor, lockedDate }: {
+  date: string; cmp: string | null; onDate: (d: string) => void; onCmp: (d: string | null) => void;
+  color: MColor; onColor: (c: MColor) => void; lockedDate: boolean;
 }) {
-  const rows = MAYORA_SHELVES.filter((s) => !category || s.category === category)
-    .map((s) => ({ s, st: mayoraStat(s, date) }))
-    .sort((a, b) => b.st.berhenti - a.st.berhenti || b.st.lewat - a.st.lewat);
+  return (
+    <div className="mayora-tools mt-2">
+      <div className="d-flex gap-1 align-items-center">
+        <select className="form-select form-select-sm" value={date} onChange={(e) => onDate(e.target.value)} disabled={lockedDate} aria-label="Tanggal rak Mayora"
+          title={lockedDate ? "Mode pergerakan orang hanya punya data 16 Nov" : "Tanggal"}>
+          {DATES.map((d) => <option key={d} value={d}>{fmtDate(d, { weekday: "short", day: "numeric" })} Nov</option>)}
+        </select>
+        <span className="small text-body-secondary text-nowrap">vs</span>
+        <select className="form-select form-select-sm" value={cmp ?? ""} onChange={(e) => onCmp(e.target.value || null)} aria-label="Bandingkan dengan tanggal">
+          <option value="">— banding —</option>
+          {DATES.filter((d) => d !== date).map((d) => <option key={d} value={d}>{fmtDate(d, { weekday: "short", day: "numeric" })} Nov</option>)}
+        </select>
+      </div>
+      <div className="btn-group seg-control w-100 mt-1" role="group" aria-label="Warna rak di peta">
+        {([["brand", "Merah"], ["index", "Indeks"], ["delta", "Perubahan"]] as [MColor, string][]).map(([k, l]) => (
+          <button key={k} className={`btn btn-sm ${color === k ? "btn-secondary" : "btn-outline-secondary"}`} disabled={k === "delta" && !cmp}
+            title={k === "delta" && !cmp ? "Pilih tanggal pembanding dulu" : `Warnai rak di peta: ${l}`} onClick={() => onColor(k)}>{l}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function MayoraList({ date, cmp, selected, category, onCategory, onPick, tools }: {
+  date: string; cmp: string | null; selected: string | null; category: string | null;
+  onCategory: (c: string | null) => void; onPick: (n: string) => void; tools: React.ReactNode;
+}) {
+  const [q, setQ] = useState("");
+  const [sort, setSort] = useState<MSort>("berhenti");
+  const sortBy = sort === "delta" && !cmp ? "berhenti" : sort;
+  const rows = MAYORA_SHELVES.filter((s) => (!category || s.category === category) && (!q || s.name.toLowerCase().includes(q.toLowerCase())))
+    .map((s) => {
+      const st = mayoraStat(s, date), ix = stopIndex(s, date), ixc = cmp ? stopIndex(s, cmp) : null;
+      return { s, st, ix, delta: ix != null && ixc != null ? ix - ixc : null };
+    })
+    .sort((a, b) => {
+      if (sortBy === "indeks") return (b.ix ?? -1) - (a.ix ?? -1);
+      if (sortBy === "lewat") return b.st.lewat - a.st.lewat;
+      if (sortBy === "delta") return Math.abs(b.delta ?? -1) - Math.abs(a.delta ?? -1);
+      return b.st.berhenti - a.st.berhenti || b.st.lewat - a.st.lewat;
+    });
   const max = Math.max(1, ...rows.map((r) => r.st.lewat));
   const tot = rows.reduce((a, r) => ({ l: a.l + r.st.lewat, b: a.b + r.st.berhenti, t: a.t + r.st.ambil }), { l: 0, b: 0, t: 0 });
   return (
@@ -157,25 +211,41 @@ function MayoraList({ date, selected, category, onCategory, onPick }: {
         <h3 className="card-title mb-0 d-flex align-items-center gap-2">
           <img src="/brand/mayora-logo.png" alt="" width={16} height={18} />Rak Mayora
         </h3>
-        <div className="card-subtitle-sm">
-          {new Date(date + "T00:00:00").toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long" })} · {rows.length} rak · urut menurut pengunjung berhenti
-        </div>
+        {tools}
         <div className="d-flex flex-wrap gap-1 mt-2">
           {[null, ...MAYORA_CATEGORIES].map((c) => (
             <button key={c ?? "all"} className={`btn btn-sm cat-chip ${category === c ? "on" : ""}`} onClick={() => onCategory(c)}>{c ?? "Semua"}</button>
           ))}
+        </div>
+        <div className="d-flex gap-1 mt-2 mayora-tools">
+          <div className="position-relative flex-grow-1">
+            <input className="form-control form-control-sm" placeholder="Cari rak, mis. wafer…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Cari rak" />
+          </div>
+          <select className="form-select form-select-sm" style={{ width: "auto" }} value={sortBy} onChange={(e) => setSort(e.target.value as MSort)} aria-label="Urutkan">
+            <option value="berhenti">Urut: berhenti</option>
+            <option value="indeks">Urut: indeks</option>
+            <option value="lewat">Urut: lewat</option>
+            {cmp && <option value="delta">Urut: perubahan</option>}
+          </select>
         </div>
         <div className="d-flex gap-3 mt-2 small">
           <span>Lewat <b>{fmt(tot.l)}</b></span><span>Berhenti <b>{fmt(tot.b)}</b></span><span>Ambil <b>{fmt(tot.t)}</b></span>
         </div>
       </div>
       <ul className="list-group list-group-flush aisle-list mayora-list">
-        {rows.map(({ s, st }) => {
+        {rows.length === 0 && <li className="list-group-item small text-body-secondary">Tidak ada rak yang cocok.</li>}
+        {rows.map(({ s, st, ix, delta }) => {
           const { label, id } = splitShelfName(s.name);
           return (
             <li key={s.name} className={`list-group-item ${selected === s.name ? "active-row" : ""}`} onClick={() => onPick(s.name)}>
               <div className="d-flex align-items-baseline gap-2">
                 <span className="flex-grow-1 text-truncate" title={s.name}>{label} <span className="text-body-secondary small">#{id}</span></span>
+                {cmp ? (
+                  <span className={`small fw-semibold ${delta == null ? "text-body-secondary" : delta >= 0.1 ? "delta-up" : delta <= -0.1 ? "delta-down" : "text-body-secondary"}`}
+                    title="Perubahan indeks berhenti vs tanggal pembanding">{fmtDelta(delta)}</span>
+                ) : (
+                  <span className="small text-body-secondary" title="Indeks berhenti (1,00× = median semua rak toko)">{fmtIx(ix)}</span>
+                )}
                 <span className="fw-semibold" title="Pengunjung berhenti">{fmt(st.berhenti)}</span>
               </div>
               <div className="mayora-bar" title={`Lewat ${fmt(st.lewat)} · Berhenti ${fmt(st.berhenti)} · Ambil ${fmt(st.ambil)}`}>
@@ -191,7 +261,114 @@ function MayoraList({ date, selected, category, onCategory, onPick }: {
         })}
       </ul>
       <div className="card-footer small text-body-secondary">
-        Angka = ID pengunjung unik di rak itu (08–22). Kategori rak dari data referensi toko; bukan berarti seluruh produk di rak adalah merek Mayora.
+        Angka = ID pengunjung unik di rak itu (08–22). Indeks = rasio berhenti rak ÷ median semua rak toko di hari yang sama. Kategori rak dari data referensi toko; bukan berarti seluruh produk di rak adalah merek Mayora.
+      </div>
+    </div>
+  );
+}
+
+function MayoraDetail({ name, date, cmp, onClose, onFocus, onDate, tools }: {
+  name: string; date: string; cmp: string | null; onClose: () => void; onFocus: () => void; onDate: (d: string) => void; tools: React.ReactNode;
+}) {
+  const s = MAYORA_SHELVES.find((x) => x.name === name);
+  if (!s) return null;
+  const { label, id } = splitShelfName(s.name);
+  const st = mayoraStat(s, date);
+  const b = BENCH[date];
+  const sr = stopRate(st), tr = takeRate(st);
+  const cat = groupRate(MAYORA_SHELVES.filter((x) => x.category === s.category), date);
+  const ix = stopIndex(s, date);
+  const v = ixVerdict(ix);
+  // banyak dilewati tapi jarang disinggahi
+  const lewatRank = [...MAYORA_SHELVES].sort((a, c) => mayoraStat(c, date).lewat - mayoraStat(a, date).lewat).findIndex((x) => x.name === name);
+  const busyButLow = ix != null && ix < 0.8 && lewatRank < MAYORA_SHELVES.length * 0.3;
+  const scale = Math.max(sr ?? 0, cat.stop ?? 0, b?.stopP75 ?? 0) * 1.25 || 1;
+  const pos = (r: number) => `${Math.min(100, (r / scale) * 100)}%`;
+  const trend = DATES.map((d) => ({ d, ix: stopIndex(s, d) }));
+  const tMax = Math.max(2, ...trend.map((t) => t.ix ?? 0));
+  const cst = cmp ? mayoraStat(s, cmp) : null;
+  const cix = cmp ? stopIndex(s, cmp) : null;
+  const dIx = ix != null && cix != null ? ix - cix : null;
+  return (
+    <div className="card h-100">
+      <div className="card-header d-flex justify-content-between align-items-start gap-2">
+        <div>
+          <div className="small text-body-secondary">Rak #{id} · {s.category}</div>
+          <h3 className="card-title mb-0 d-flex align-items-center gap-2"><img src="/brand/mayora-logo.png" alt="" width={14} height={16} />{label}</h3>
+        </div>
+        <button className="btn btn-sm btn-link text-body-secondary" onClick={onClose} aria-label="Kembali ke daftar rak"><i className="bi bi-x-lg" /></button>
+      </div>
+      <div className="card-body small overflow-auto">
+        {tools}
+        <div className="fw-semibold mt-3 mb-1">Funnel · {fmtDate(date, { weekday: "long", day: "numeric", month: "short" })}</div>
+        {([["Lewat", st.lewat, "var(--mayora-bar-bg)", null], ["Berhenti", st.berhenti, STAND_COLOR[1], sr], ["Ambil", st.ambil, STAND_COLOR[2], tr]] as [string, number, string, number | null][]).map(([k, n, c, r]) => (
+          <div className="funnel-row" key={k}>
+            <span>{k}</span>
+            <div className="bar"><span style={{ width: `${st.lewat ? (n / st.lewat) * 100 : 0}%`, background: c }} /></div>
+            <span className="v">{fmt(n)}{r != null && <span className="text-body-secondary fw-normal"> {pctR(r)}</span>}</span>
+          </div>
+        ))}
+        {st.durasi != null && <div className="text-body-secondary">Median lama berhenti {st.durasi.toLocaleString("id-ID")} dtk</div>}
+
+        <div className="fw-semibold mt-3">Rasio berhenti dibanding rak lain</div>
+        <div className="bench-line" role="img" aria-label={`Rak ini ${pctR(sr)}, kategori ${pctR(cat.stop)}, median toko ${pctR(b?.stopMedian ?? null)}`}>
+          <div className="track" />
+          {b && <div className="iqr" style={{ left: pos(b.stopP25), width: `calc(${pos(b.stopP75)} - ${pos(b.stopP25)})` }} title={`Separuh rak toko ada di ${pctR(b.stopP25)}–${pctR(b.stopP75)}`} />}
+          {b && <div className="mk" style={{ left: pos(b.stopMedian), background: "var(--text-secondary, #6b7280)" }} title={`Median semua rak toko ${pctR(b.stopMedian)}`} />}
+          {cat.stop != null && <div className="mk" style={{ left: pos(cat.stop), background: "var(--journey)" }} title={`Rata-rata rak Mayora ${s.category} ${pctR(cat.stop)}`} />}
+          {sr != null && <div className="mk" style={{ left: pos(sr), background: MAYORA_RED, width: 5, transform: "translateX(-2px)" }} title={`Rak ini ${pctR(sr)}`} />}
+        </div>
+        <div className="d-flex flex-wrap gap-2" style={{ fontSize: 11 }}>
+          <span><span className="legend-dot" style={{ background: MAYORA_RED, borderRadius: 2 }} />Rak ini <b>{pctR(sr)}</b></span>
+          <span><span className="legend-dot" style={{ background: "var(--journey)", borderRadius: 2 }} />Mayora {s.category} <b>{pctR(cat.stop)}</b></span>
+          {b && <span><span className="legend-dot" style={{ background: "var(--text-secondary, #6b7280)", borderRadius: 2 }} />Median toko <b>{pctR(b.stopMedian)}</b> <span className="text-body-secondary">(tengah: {pctR(b.stopP25)}–{pctR(b.stopP75)})</span></span>}
+        </div>
+        <div className="mt-2 d-flex align-items-baseline gap-2">
+          <span className="fs-5 fw-bold" style={{ fontVariantNumeric: "tabular-nums" }}>{fmtIx(ix)}</span>
+          <span className={`fw-semibold ${v.c}`}>{v.t}</span>
+        </div>
+        {busyButLow && (
+          <div className="alert alert-warning py-1 px-2 mt-2 mb-0 small">
+            <i className="bi bi-lightbulb me-1" />Termasuk rak Mayora yang paling banyak dilewati, tapi jarang disinggahi — kandidat perbaikan display / POSM.
+          </div>
+        )}
+
+        <div className="fw-semibold mt-3">Indeks berhenti 16–30 Nov</div>
+        <div className="trend-bars" role="group" aria-label="Indeks berhenti per tanggal; klik untuk pilih tanggal">
+          <div className="ref" style={{ bottom: `${(1 / tMax) * 100}%` }} title="1,00× = median toko" />
+          {trend.map((t) => (
+            <button key={t.d} className={t.d === date ? "on" : t.d === cmp ? "cmp" : ""}
+              style={{ height: `${t.ix == null ? 3 : Math.max(4, (t.ix / tMax) * 100)}%`, background: indexColor(t.ix) }}
+              onClick={() => onDate(t.d)} title={`${fmtDate(t.d)} · ${fmtIx(t.ix)}`} aria-label={`${fmtDate(t.d)}: ${fmtIx(t.ix)}`} />
+          ))}
+        </div>
+        <div className="d-flex justify-content-between text-body-secondary" style={{ fontSize: 10 }}><span>16</span><span>23</span><span>30</span></div>
+        <div className="text-body-secondary" style={{ fontSize: 11 }}>Garis putus = 1,00× (median toko). Klik batang untuk pindah tanggal.</div>
+
+        {cmp && cst && (
+          <>
+            <div className="fw-semibold mt-3 mb-1">{fmtDate(date)} vs {fmtDate(cmp)}</div>
+            <table className="table table-sm mb-1" style={{ fontSize: 12 }}>
+              <thead><tr><th /><th className="text-end">{fmtDate(date, { day: "numeric", month: "short" })}</th><th className="text-end">{fmtDate(cmp, { day: "numeric", month: "short" })}</th></tr></thead>
+              <tbody>
+                <tr><td>Lewat</td><td className="text-end">{fmt(st.lewat)}</td><td className="text-end">{fmt(cst.lewat)}</td></tr>
+                <tr><td>Berhenti</td><td className="text-end">{fmt(st.berhenti)}</td><td className="text-end">{fmt(cst.berhenti)}</td></tr>
+                <tr><td>Rasio berhenti</td><td className="text-end">{pctR(sr)}</td><td className="text-end">{pctR(stopRate(cst))}</td></tr>
+                <tr><td>Median toko</td><td className="text-end">{pctR(b?.stopMedian ?? null)}</td><td className="text-end">{pctR(BENCH[cmp]?.stopMedian ?? null)}</td></tr>
+                <tr className="fw-semibold"><td>Indeks</td><td className="text-end">{fmtIx(ix)}</td><td className="text-end">{fmtIx(cix)}</td></tr>
+              </tbody>
+            </table>
+            <div className={dIx == null ? "text-body-secondary" : dIx >= 0.1 ? "delta-up" : dIx <= -0.1 ? "delta-down" : "text-body-secondary"}>
+              <b>{fmtDelta(dIx)}</b> poin indeks {dIx == null ? "" : dIx >= 0.1 ? "— lebih menarik dibanding rak lain" : dIx <= -0.1 ? "— kurang menarik dibanding rak lain" : "— relatif tidak berubah"}
+            </div>
+          </>
+        )}
+        <div className="d-flex gap-2 flex-wrap mt-3">
+          <button className="btn btn-sm btn-outline-primary" onClick={onFocus}><i className="bi bi-crosshair" /> Fokus di peta</button>
+        </div>
+        <div className="text-body-secondary mt-2" style={{ fontSize: 11 }}>
+          Rasio mentah se-toko berubah besar antar hari (median {pctR(Math.min(...DATES.map((d) => BENCH[d].stopMedian)))}–{pctR(Math.max(...DATES.map((d) => BENCH[d].stopMedian)))}), jadi perbandingan antar tanggal memakai indeks, bukan rasio mentah. Rasio tidak dihitung bila lewat &lt; {MIN_LEWAT}.
+        </div>
       </div>
     </div>
   );
@@ -212,6 +389,9 @@ function MapInner() {
   const [mayoraSel, setMayoraSel] = useState<string | null>(null);
   const [mayoraCat, setMayoraCat] = useState<string | null>(null);
   const [sideOpen, setSideOpen] = useState(true);
+  const [cmp, setCmp] = useState<string | null>(null);
+  const [mColor, setMColor] = useState<MColor>("brand");
+  const [copied, setCopied] = useState(false);
   const stageRef = useRef<HTMLDivElement>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
   const [tbH, setTbH] = useState(0);
@@ -251,22 +431,107 @@ function MapInner() {
   const [trail, setTrail] = useState(true);
   const people = usePeoplePlayback(mode === "people", { trail });
   const meta = usePeopleMeta(mode === "people");
+  const mDate = mode === "people" ? PEOPLE_DATE : sDate;
+  useEffect(() => {
+    if (!inited.current) return;
+    const q = new URLSearchParams();
+    if (mode !== "heat") q.set("mode", mode);
+    if (sDate !== "2026-11-16") q.set("date", sDate);
+    if (cmp) q.set("vs", cmp);
+    if (sideTab === "mayora") q.set("tab", "mayora");
+    if (mayoraSel) q.set("rak", mayoraSel);
+    if (mayoraCat) q.set("kat", mayoraCat);
+    if (mColor !== "brand") q.set("warna", mColor);
+    if (selected && sideTab === "aisle") q.set("aisle", selected);
+    const qs = q.toString();
+    window.history.replaceState(window.history.state, "", qs ? `?${qs}` : window.location.pathname);
+  }, [mode, sDate, cmp, sideTab, mayoraSel, mayoraCat, mColor, selected]);
+  useEffect(() => { if (!cmp && mColor === "delta") setMColor("index"); }, [cmp, mColor]);
+  const copyLink = () => {
+    navigator.clipboard?.writeText(window.location.href).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1800); }).catch(() => {});
+  };
+  const mayoraFill = useMemo(() => {
+    if (mColor === "brand") return null;
+    const o: Record<string, string> = {};
+    for (const s of MAYORA_SHELVES) {
+      const ix = stopIndex(s, mDate);
+      if (mColor === "index") o[s.name] = indexColor(ix);
+      else { const c = cmp ? stopIndex(s, cmp) : null; o[s.name] = deltaColor(ix != null && c != null ? ix - c : null); }
+    }
+    return o;
+  }, [mColor, mDate, cmp]);
+  const mayoraExtra = (name: string) => {
+    const s = MAYORA_SHELVES.find((x) => x.name === name)!;
+    const ix = stopIndex(s, mDate);
+    const c = cmp ? stopIndex(s, cmp) : null;
+    return (
+      <>
+        <TipRow k="Indeks berhenti" v={fmtIx(ix)} />
+        {cmp && <TipRow k={`vs ${fmtDate(cmp)}`} v={fmtDelta(ix != null && c != null ? ix - c : null)} />}
+        <div className="text-body-secondary" style={{ fontSize: 11 }}>Klik rak untuk funnel & tren</div>
+      </>
+    );
+  };
+  const mayoraLegend = mColor === "brand" ? null : (
+    <div className="mt-2" style={{ minWidth: 200 }}>
+      <div className="fw-semibold" style={{ color: "var(--text-primary)" }}>
+        {mColor === "index" ? `Indeks berhenti rak Mayora · ${fmtDate(mDate)}` : `Perubahan indeks · ${fmtDate(mDate)} vs ${cmp ? fmtDate(cmp) : "—"}`}
+      </div>
+      <div className="ramp-row">{(mColor === "index" ? INDEX_RAMP : DIV_RAMP).map((c) => <span key={c} style={{ background: c }} />)}</div>
+      <div className="d-flex justify-content-between" style={{ fontSize: 11 }}>
+        {mColor === "index" ? <><span>0×</span><span>1× = median toko</span><span>≥2×</span></> : <><span>turun</span><span>tetap</span><span>naik</span></>}
+      </div>
+      <div style={{ fontSize: 11 }}><span className="legend-dot" style={{ background: "#c8c8c8", borderRadius: 2 }} />Lewat &lt; {MIN_LEWAT} (tidak dinilai)</div>
+    </div>
+  );
+  const pickPerson = (id: number | null) => {
+    people.pickDot(id);
+  };
+  const j = people.journey;
+  const lastJ = useRef<string | null>(null);
+  useEffect(() => {
+    // fokuskan peta ke jalur saat orang baru dipilih
+    const key = people.pick ? `${people.pick.hour}:${people.pick.idx}` : null;
+    if (!j || key === lastJ.current) { if (!key) lastJ.current = null; return; }
+    lastJ.current = key;
+    const [x0, y0, x1, y1] = j.bbox;
+    const w = Math.max(x1 - x0 + 400, 1000), h = Math.max(y1 - y0 + 400, 760);
+    setView({ x: (x0 + x1) / 2 - w / 2, y: (y0 + y1) / 2 - h / 2, w, h });
+  }, [j, people.pick]);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
   const ins = SLIDE_INSIGHTS.find((s) => s.id === "map")!;
   const aisleNote = SLIDE_INSIGHTS.find((s) => s.id === "aisles")!;
 
+  // state dari URL (sekali saat dibuka) — link yang dibagikan membuka tampilan yang sama
+  const inited = useRef(false);
   useEffect(() => {
+    if (inited.current) return;
+    inited.current = true;
     if (params.get("mode") === "standing") setMode("standing");
     if (params.get("mode") === "people") {
       setMode("people");
       people.setPlaying(true);
     }
+    const d = params.get("date");
+    if (d && DATES.includes(d)) setSDate(d);
+    const c = params.get("vs");
+    if (c && DATES.includes(c)) setCmp(c);
+    const w = params.get("warna") as MColor | null;
+    if (w === "index" || (w === "delta" && c)) setMColor(w);
+    const k = params.get("kat");
+    if (k && MAYORA_CATEGORIES.includes(k)) setMayoraCat(k);
+    const r = params.get("rak");
+    if (r && MAYORA_SHELVES.some((x) => x.name === r)) {
+      setSideTab("mayora"); setMayoraSel(r);
+      const b = mayoraFocusBox(r); if (b) setView(b);
+    } else if (params.get("tab") === "mayora") setSideTab("mayora");
     const a = params.get("aisle");
     if (a) {
       setSelected(a);
       const b = focusBox(a);
       if (b) setView(b);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params]);
 
   // pemutaran jam
@@ -347,6 +612,9 @@ function MapInner() {
                 <LayerMenu layers={layers} setLayers={setLayers} />
               </div>
               <div className="ms-auto d-flex gap-1 order-last-md">
+                <button className={`btn btn-sm ${copied ? "btn-success" : "btn-outline-secondary"}`} onClick={copyLink} title="Salin link tampilan ini (mode, tanggal, rak terpilih)">
+                  <i className={`bi ${copied ? "bi-check2" : "bi-link-45deg"}`} /> <span className="d-none d-lg-inline">{copied ? "Tersalin" : "Salin link"}</span>
+                </button>
                 <button className={`btn btn-sm ${sideOpen ? "btn-secondary" : "btn-outline-secondary"}`} onClick={() => setSideOpen(!sideOpen)} title="Tampilkan/sembunyikan panel aisle">
                   <i className="bi bi-layout-sidebar-reverse" /> <span className="d-none d-lg-inline">Panel aisle</span>
                 </button>
@@ -437,7 +705,11 @@ function MapInner() {
                     view={view}
                     highlight={highlight}
                     peopleMode={mode !== "heat"}
-                    mayoraDate={mode === "standing" ? sDate : "2026-11-16"}
+                    mayoraDate={mDate}
+                    mayoraFill={layers.mayora ? mayoraFill : null}
+                    mayoraExtra={mayoraExtra}
+                    journey={mode === "people" ? j : null}
+                    onPersonPick={mode === "people" ? pickPerson : undefined}
                     dimHeat={mode === "heat" && sideOpen && sideTab === "mayora" && layers.mayora}
                     mayoraSelected={mayoraSel}
                     mayoraCategory={mayoraCat}
@@ -450,6 +722,7 @@ function MapInner() {
                           {([1, 2] as const).map((a) => <span key={a}><span className="legend-dot" style={{ background: STAND_COLOR[a] }} />{STAND_LABEL[a]}</span>)}
                         </div>
                         <div className="mt-1" style={{ fontSize: 11 }}>Makin pekat = makin banyak orang berdiri di situ</div>
+                        {layers.mayora && mayoraLegend}
                       </>
                     ) : mode === "heat" && sideOpen && sideTab === "mayora" && layers.mayora ? (
                       <>
@@ -457,8 +730,9 @@ function MapInner() {
                           <span className="legend-dot" style={{ background: MAYORA_RED, borderRadius: 2 }} />Rak kategori Mayora ({MAYORA_SHELVES.length})
                         </div>
                         <div style={{ fontSize: 11 }}>Arahkan kursor ke rak untuk angka pengunjung · heatmap aisle diredupkan</div>
+                        {mayoraLegend}
                       </>
-                    ) : undefined}
+                    ) : mode === "heat" && layers.mayora && mayoraLegend ? <>{mayoraLegend}</> : undefined}
                     peopleDots={mode === "people" ? people.dots : []}
                     peopleTrail={mode === "people" ? people.trail : []}
                   >
@@ -527,6 +801,35 @@ function MapInner() {
                           </>
                         )}
                         {people.error && <div className="text-danger small mt-1">Gagal memuat data: {people.error}</div>}
+                        {j ? (
+                          <div className="journey-card">
+                            <div className="d-flex justify-content-between align-items-center">
+                              <span className="fw-bold"><i className="bi bi-person-walking me-1" style={{ color: "var(--journey)" }} />Perjalanan 1 ID</span>
+                              <button className="btn btn-sm btn-link text-body-secondary p-0" onClick={() => pickPerson(null)} aria-label="Tutup perjalanan"><i className="bi bi-x-lg" /></button>
+                            </div>
+                            <div className="kv"><span>Terdeteksi</span><b>{fmtClock(j.t0).slice(0, 5)}–{fmtClock(j.t1).slice(0, 5)}</b></div>
+                            <div className="kv"><span>Lama · jarak</span><b>{Math.round((j.t1 - j.t0) / 60)} mnt · {Math.round(j.dist)} m</b></div>
+                            <div className="kv"><span><span className="legend-dot" style={{ background: ACTION_COLOR[1] }} />Berhenti</span><b>{Math.round(j.stopSec)} dtk</b></div>
+                            <div className="kv"><span><span className="legend-dot" style={{ background: ACTION_COLOR[2] }} />Ambil produk</span><b>{Math.round(j.takeSec)} dtk</b></div>
+                            <div className="mt-1" style={{ fontSize: 11 }}>
+                              {j.mayora.length ? <>Rak Mayora yang dilalui ({j.mayora.length}):</> : <span className="text-body-secondary">Tidak melewati rak Mayora.</span>}
+                              <div>
+                                {j.mayora.slice(0, 8).map((m) => (
+                                  <button key={m.name} className="tag" title={m.name}
+                                    onClick={() => { setMayoraSel(m.name); setSideTab("mayora"); setSideOpen(true); setLayers((l) => ({ ...l, mayora: true })); }}>
+                                    <span className="legend-dot" style={{ background: m.act ? ACTION_COLOR[m.act] : MAYORA_RED, marginRight: 0 }} />{m.label}
+                                  </button>
+                                ))}
+                                {j.mayora.length > 8 && <span className="text-body-secondary"> +{j.mayora.length - 8}</span>}
+                              </div>
+                            </div>
+                            <div className="text-body-secondary mt-1" style={{ fontSize: 10.5 }}>
+                              ○ masuk · ■ terakhir terdeteksi. {j.clipped ? "Lintasan terpotong di batas file jam. " : ""}1 ID bisa hanya sebagian perjalanan orang — bila re-ID terputus, ia berlanjut sebagai ID lain.
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="text-body-secondary mt-1" style={{ fontSize: 11 }}><i className="bi bi-hand-index me-1" />Klik titik untuk lihat perjalanannya</div>
+                        )}
                       </div>
                     )}
                     {tour != null && (
@@ -576,11 +879,20 @@ function MapInner() {
                   <i className="bi bi-star-fill me-1" style={{ color: MAYORA_RED }} />Rak Mayora
                 </button>
               </div>
-              {sideTab === "mayora" ? (
-                <MayoraList date={mode === "standing" ? sDate : "2026-11-16"} selected={mayoraSel} category={mayoraCat}
-                  onCategory={setMayoraCat}
-                  onPick={(n) => { setMayoraSel(n); const b = mayoraFocusBox(n); if (b) setView(b); }} />
-              ) : selected ? (
+              {sideTab === "mayora" ? (() => {
+                const tools = (
+                  <MayoraTools date={mDate} cmp={cmp} onDate={setSDate} onCmp={(c) => { setCmp(c); if (c) setMColor("delta"); }}
+                    color={mColor} onColor={(c) => { setMColor(c); setLayers((l) => ({ ...l, mayora: true })); }} lockedDate={mode === "people"} />
+                );
+                return mayoraSel ? (
+                  <MayoraDetail name={mayoraSel} date={mDate} cmp={cmp} tools={tools} onClose={() => setMayoraSel(null)}
+                    onFocus={() => { const b = mayoraFocusBox(mayoraSel); if (b) setView(b); }} onDate={(d) => { if (mode !== "people") setSDate(d); }} />
+                ) : (
+                  <MayoraList date={mDate} cmp={cmp} selected={mayoraSel} category={mayoraCat} tools={tools}
+                    onCategory={setMayoraCat}
+                    onPick={(n) => { setMayoraSel(n); const b = mayoraFocusBox(n); if (b) setView(b); }} />
+                );
+              })() : selected ? (
                 <AisleDetail name={selected} period={period} onClose={() => setSelected(null)} onFocus={() => focus(selected)} />
               ) : (
                 <AisleList period={period} selected={selected} onPick={(n) => { pick(n); focus(n); }} />

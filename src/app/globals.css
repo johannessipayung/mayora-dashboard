@@ -1691,3 +1691,34 @@ body.map-full-open { overflow: hidden; }
 .side-col > .card > .card-header { padding-right: var(--bs-card-cap-padding-x, 1rem); }
 :root { --mayora-bar-bg: #d5d9e0; }
 [data-bs-theme="dark"] { --mayora-bar-bg: #3a404a; }
+
+/* Perjalanan satu pengunjung */
+:root { --journey: #7c3aed; }
+[data-bs-theme="dark"] { --journey: #f5d90a; }
+.journey-ping { animation: journey-ping 1.6s ease-out infinite; transform-box: fill-box; transform-origin: center; }
+@keyframes journey-ping { 0% { opacity: .9; transform: scale(.5); } 100% { opacity: 0; transform: scale(1.4); } }
+.journey-card { border-top: 1px solid var(--bs-border-color); margin-top: .5rem; padding-top: .5rem; }
+.journey-card .kv { display: flex; justify-content: space-between; gap: 8px; }
+.journey-card .kv b { font-variant-numeric: tabular-nums; }
+.journey-card .tag { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; padding: 1px 6px; border-radius: 999px; background: var(--bs-tertiary-bg); margin: 2px 4px 0 0; cursor: pointer; border: 0; color: inherit; }
+
+/* Rak Mayora: detail & funnel */
+.funnel-row { display: grid; grid-template-columns: 70px 1fr 64px; align-items: center; gap: 8px; font-size: 12px; margin-bottom: 4px; }
+.funnel-row .bar { height: 14px; border-radius: 4px; background: var(--mayora-bar-bg); position: relative; overflow: hidden; }
+.funnel-row .bar span { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; }
+.funnel-row .v { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+.bench-line { position: relative; height: 22px; margin: 4px 0 2px; }
+.bench-line .track { position: absolute; left: 0; right: 0; top: 10px; height: 3px; border-radius: 2px; background: var(--mayora-bar-bg); }
+.bench-line .iqr { position: absolute; top: 7px; height: 9px; border-radius: 3px; background: color-mix(in srgb, var(--text-secondary, #6b7280) 30%, transparent); }
+.bench-line .mk { position: absolute; top: 3px; width: 3px; height: 17px; border-radius: 2px; transform: translateX(-1px); }
+.trend-bars { display: flex; align-items: flex-end; gap: 2px; height: 46px; margin-top: 4px; position: relative; }
+.trend-bars button { flex: 1; border: 0; padding: 0; border-radius: 3px 3px 0 0; min-height: 3px; cursor: pointer; opacity: .55; }
+.trend-bars button.on { opacity: 1; outline: 2px solid var(--text-primary); outline-offset: 1px; }
+.trend-bars button.cmp { opacity: 1; outline: 2px dashed var(--text-primary); outline-offset: 1px; }
+.trend-bars .ref { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--text-secondary, #6b7280); pointer-events: none; }
+.delta-up { color: #542788; } .delta-down { color: #b35806; }
+[data-bs-theme="dark"] .delta-up { color: #b2abd2; } [data-bs-theme="dark"] .delta-down { color: #fdb863; }
+.mayora-tools .form-select, .mayora-tools .form-control { font-size: 12px; padding-top: 2px; padding-bottom: 2px; }
+.mayora-tools .form-select { padding-left: 6px; padding-right: 1.4rem; background-position: right .35rem center; }
+.ramp-row { display: flex; height: 8px; border-radius: 4px; overflow: hidden; margin: 3px 0 1px; }
+.ramp-row span { flex: 1; }

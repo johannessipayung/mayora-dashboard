@@ -1,0 +1,155 @@
+{
+ "source": "shopper_events Measured 08-22 WIB, semua rak dengan >=50 ID lewat; rasio = ID unik berhenti/ambil \u00f7 ID unik lewat per rak",
+ "dates": {
+  "2026-11-16": {
+   "shelves": 796,
+   "lewat": 723737,
+   "berhenti": 102229,
+   "ambil": 24286,
+   "stopMedian": 0.1392,
+   "stopP25": 0.0958,
+   "stopP75": 0.1845,
+   "takeMedian": 0.0317
+  },
+  "2026-11-17": {
+   "shelves": 790,
+   "lewat": 700554,
+   "berhenti": 62975,
+   "ambil": 13840,
+   "stopMedian": 0.1061,
+   "stopP25": 0.055,
+   "stopP75": 0.1547,
+   "takeMedian": 0.016
+  },
+  "2026-11-18": {
+   "shelves": 792,
+   "lewat": 701209,
+   "berhenti": 136137,
+   "ambil": 58343,
+   "stopMedian": 0.2202,
+   "stopP25": 0.1553,
+   "stopP75": 0.2815,
+   "takeMedian": 0.0929
+  },
+  "2026-11-19": {
+   "shelves": 790,
+   "lewat": 730290,
+   "berhenti": 141587,
+   "ambil": 60559,
+   "stopMedian": 0.2159,
+   "stopP25": 0.1557,
+   "stopP75": 0.2798,
+   "takeMedian": 0.0959
+  },
+  "2026-11-20": {
+   "shelves": 822,
+   "lewat": 928168,
+   "berhenti": 90464,
+   "ambil": 24370,
+   "stopMedian": 0.1152,
+   "stopP25": 0.0627,
+   "stopP75": 0.1676,
+   "takeMedian": 0.0222
+  },
+  "2026-11-21": {
+   "shelves": 839,
+   "lewat": 1369202,
+   "berhenti": 283250,
+   "ambil": 148938,
+   "stopMedian": 0.2247,
+   "stopP25": 0.1691,
+   "stopP75": 0.28,
+   "takeMedian": 0.1191
+  },
+  "2026-11-22": {
+   "shelves": 845,
+   "lewat": 1312358,
+   "berhenti": 159689,
+   "ambil": 52613,
+   "stopMedian": 0.1412,
+   "stopP25": 0.0895,
+   "stopP75": 0.1918,
+   "takeMedian": 0.0361
+  },
+  "2026-11-23": {
+   "shelves": 794,
+   "lewat": 692129,
+   "berhenti": 64124,
+   "ambil": 14457,
+   "stopMedian": 0.1103,
+   "stopP25": 0.0584,
+   "stopP75": 0.1627,
+   "takeMedian": 0.0185
+  },
+  "2026-11-24": {
+   "shelves": 768,
+   "lewat": 523253,
+   "berhenti": 46457,
+   "ambil": 10744,
+   "stopMedian": 0.1075,
+   "stopP25": 0.0602,
+   "stopP75": 0.1613,
+   "takeMedian": 0.018
+  },
+  "2026-11-25": {
+   "shelves": 813,
+   "lewat": 864170,
+   "berhenti": 174657,
+   "ambil": 79655,
+   "stopMedian": 0.224,
+   "stopP25": 0.1605,
+   "stopP75": 0.2858,
+   "takeMedian": 0.102
+  },
+  "2026-11-26": {
+   "shelves": 811,
+   "lewat": 847274,
+   "berhenti": 169796,
+   "ambil": 78976,
+   "stopMedian": 0.219,
+   "stopP25": 0.155,
+   "stopP75": 0.2805,
+   "takeMedian": 0.0989
+  },
+  "2026-11-27": {
+   "shelves": 831,
+   "lewat": 1015129,
+   "berhenti": 125420,
+   "ambil": 30845,
+   "stopMedian": 0.1448,
+   "stopP25": 0.0834,
+   "stopP75": 0.1987,
+   "takeMedian": 0.0278
+  },
+  "2026-11-28": {
+   "shelves": 845,
+   "lewat": 1489578,
+   "berhenti": 308861,
+   "ambil": 150233,
+   "stopMedian": 0.2159,
+   "stopP25": 0.1588,
+   "stopP75": 0.2738,
+   "takeMedian": 0.1071
+  },
+  "2026-11-29": {
+   "shelves": 847,
+   "lewat": 1697187,
+   "berhenti": 317025,
+   "ambil": 152846,
+   "stopMedian": 0.1959,
+   "stopP25": 0.1449,
+   "stopP75": 0.2535,
+   "takeMedian": 0.0948
+  },
+  "2026-11-30": {
+   "shelves": 806,
+   "lewat": 761104,
+   "berhenti": 99130,
+   "ambil": 94165,
+   "stopMedian": 0.1505,
+   "stopP25": 0.0923,
+   "stopP75": 0.2078,
+   "takeMedian": 0.131
+  }
+ }
+}

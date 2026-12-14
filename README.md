@@ -57,6 +57,7 @@ Tiga mode di toolbar: **Heatmap aisle**, **Pergerakan orang**, **Titik berdiri**
 - Potongan lintasan yang memotong rak dirutekan lewat lorong: jalur terpendek di grid walkable 0,25 m (rak dari `floorplan-geometry.json`, diperlebar 4 px). Posisi yang jatuh di tepi rak digeser ke sel lorong terdekat.
 - File: `public/people/tracks_2026-11-16_HH.bin` (format `TRK2`, berisi semua lintasan yang beririsan dengan jam itu) + `tracks_2026-11-16_meta.json`.
 - Catatan: satu orang bisa tercatat dengan >1 `visitor_id` (ID dipecah saat tracking terputus).
+- Klik satu titik → seluruh lintasan ID itu digambar (○ masuk, ■ terakhir terdeteksi, titik berhenti/ambil), beserta jam, lama, jarak, detik berhenti/ambil, dan rak Mayora yang dilalui (±1,2 m dari tepi rak). Lintasan diambil dari file jam aktif (jendela ±4,5 jam), jadi yang sangat panjang bisa terpotong.
 
 ### Titik berdiri (16–30 Nov 2026)
 - Sumber: shopper_events 16 Nov + `mayora_aeon_bsd_nov2026_17-30`, baris `Measured`, aksi Stop/Take, 08:00–22:00.
@@ -67,4 +68,10 @@ Tiga mode di toolbar: **Heatmap aisle**, **Pergerakan orang**, **Titik berdiri**
 ### Rak Mayora
 - 41 rak dari `core_roi_area_categories` × `core_mayora_categories` (Biscuits, Snacks, Beverages, Home Care), poligon dari `core_roi_areas` → `src/data/mayora-shelves.json`.
 - Statistik per rak per tanggal (16–30 Nov): ID pengunjung unik yang tercatat di rak itu (lewat), yang `Stop` (berhenti), yang `Take` (ambil), dan median `time_at_shelf_seconds` untuk Stop; baris `Measured`, 08–22 WIB.
-- Layer "Rak Mayora" (menu Layer) + tab "Rak Mayora" di panel samping: filter kategori, klik untuk zoom ke rak. Di mode Titik berdiri angkanya mengikuti tanggal yang dipilih; mode lain memakai 16 Nov.
+- Layer "Rak Mayora" (menu Layer) + tab "Rak Mayora" di panel samping: pilih tanggal (sama dengan tanggal Titik berdiri; mode Pergerakan terkunci 16 Nov), filter kategori, cari, urutkan, klik untuk zoom.
+- **Indeks berhenti** = rasio berhenti rak ÷ median rasio berhenti semua rak toko (≥50 ID lewat) di tanggal yang sama (`src/data/shelf-benchmark.json`). Dipakai karena rasio mentah se-toko berubah besar antar hari (median 11–22%). Rak dengan lewat < 30 tidak dinilai.
+- Detail rak: funnel Lewat → Berhenti → Ambil, posisi vs rata-rata kategori Mayora dan median toko, tren indeks 16–30 Nov, tanda "banyak dilewati tapi jarang disinggahi", dan tabel banding dua tanggal.
+- Warna rak di peta: Merah (default), Indeks (sekuensial), atau Perubahan vs tanggal banding (diverging oranye = turun, ungu = naik).
+
+### Link tampilan
+- Mode, tanggal, tanggal banding, rak/kategori Mayora, warna rak, dan aisle terpilih disimpan di URL (`?mode=standing&date=2026-11-28&rak=…`). Tombol "Salin link" menyalinnya.

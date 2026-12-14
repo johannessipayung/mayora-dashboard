@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { MAYORA_SHELVES, splitShelfName } from "./mayora";
 
 /**
  * Lintasan pengunjung 16 Nov 2026 (shopper_events, baris Measured).
@@ -10,6 +11,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
  */
 export type Dot = { id: number; x: number; y: number; a: number; o: number };
 export type Trail = { id: number; d: string; a: number };
+export type Pick = { hour: number; idx: number };
+export type Journey = {
+  d: string; start: [number, number]; end: [number, number]; cur: [number, number] | null;
+  stops: { x: number; y: number; a: number }[];
+  t0: number; t1: number; dist: number; stopSec: number; takeSec: number; clipped: boolean; bbox: [number, number, number, number];
+  mayora: { name: string; label: string; act: number }[];
+};
 type HourTracks = { hour: number; n: number; starts: Uint32Array; t: Int32Array; xy: Uint16Array; a: Uint8Array; t0: Int32Array; t1: Int32Array };
 export type PeopleMeta = { date: string; visitors: number; segments: number; routed: number; hours: { hour: number; tracks: number; points: number; kb: number }[] };
 
@@ -131,5 +139,80 @@ export function usePeoplePlayback(enabled: boolean, opts: { trail: boolean }) {
     return { dots, trail };
   }, [cur, time, opts.trail]);
 
-  return { time, setTime, playing, setPlaying, speed, setSpeed, dots, trail, active: dots.length, loading: enabled && !cur, error };
+  const [pick, setPick] = useState<Pick | null>(null);
+  const pickTrack = pick ? hours[pick.hour] : undefined;
+  const journeyStatic = useMemo(() => (pickTrack && pick ? buildJourney(pickTrack, pick.idx) : null), [pickTrack, pick]);
+  const journey: Journey | null = useMemo(() => {
+    if (!journeyStatic || !pickTrack || !pick) return null;
+    const ds = time * 10;
+    let cur: [number, number] | null = null;
+    if (ds >= journeyStatic.t0 * 10 && ds <= journeyStatic.t1 * 10) {
+      const s = pickTrack.starts[pick.idx], e = pickTrack.starts[pick.idx + 1];
+      const k = seek(pickTrack.t, s, e, ds);
+      let x = pickTrack.xy[k * 2], y = pickTrack.xy[k * 2 + 1];
+      if (k + 1 < e) {
+        const f = (ds - pickTrack.t[k]) / Math.max(1, pickTrack.t[k + 1] - pickTrack.t[k]);
+        x += (pickTrack.xy[(k + 1) * 2] - x) * f; y += (pickTrack.xy[(k + 1) * 2 + 1] - y) * f;
+      }
+      cur = [x, y];
+    }
+    return { ...journeyStatic, cur };
+  }, [journeyStatic, pickTrack, pick, time]);
+  const pickDot = (id: number | null) => setPick(id == null || !cur ? null : { hour: cur.hour, idx: id });
+
+  return { time, setTime, playing, setPlaying, speed, setSpeed, dots, trail, active: dots.length, loading: enabled && !cur, error, journey, pickDot, pick };
+}
+
+const PX_PER_M = 31.4465;
+function nearPoly(x: number, y: number, poly: number[][], tol: number) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i], [xj, yj] = poly[j];
+    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi || 1e-9) + xi) inside = !inside;
+  }
+  if (inside) return true;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [ax, ay] = poly[j], [bx, by] = poly[i];
+    const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy || 1;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L));
+    if (Math.hypot(x - (ax + t * dx), y - (ay + t * dy)) <= tol) return true;
+  }
+  return false;
+}
+const SHELF_BOX = MAYORA_SHELVES.map((s) => {
+  const xs = s.poly.map((p) => p[0]), ys = s.poly.map((p) => p[1]);
+  return { s, x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+});
+
+/** Ringkasan satu lintasan: jalur penuh, jarak, lama berhenti/ambil, dan rak Mayora yang dilalui. */
+function buildJourney(h: HourTracks, i: number): Omit<Journey, "cur"> {
+  const s = h.starts[i], e = h.starts[i + 1];
+  let d = "", dist = 0, stopSec = 0, takeSec = 0, x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  const stops: Journey["stops"] = [];
+  const hit = new Map<string, number>();
+  const tol = 1.2 * PX_PER_M; // ±1,2 m dari tepi rak
+  for (let k = s; k < e; k++) {
+    const x = h.xy[k * 2], y = h.xy[k * 2 + 1], a = h.a[k];
+    d += (k === s ? "M" : "L") + x + " " + y;
+    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+    if (k > s) {
+      dist += Math.hypot(x - h.xy[(k - 1) * 2], y - h.xy[(k - 1) * 2 + 1]);
+      const dt = (h.t[k] - h.t[k - 1]) / 10;
+      if (h.a[k - 1] === 1) stopSec += dt; else if (h.a[k - 1] === 2) takeSec += dt;
+    }
+    if (a && (k === s || h.a[k - 1] !== a)) stops.push({ x, y, a });
+    for (const b of SHELF_BOX) {
+      if (x < b.x0 - tol || x > b.x1 + tol || y < b.y0 - tol || y > b.y1 + tol) continue;
+      if (nearPoly(x, y, b.s.poly, a ? tol : tol * 0.6)) hit.set(b.s.name, Math.max(hit.get(b.s.name) ?? 0, a));
+    }
+  }
+  const base = (h.hour - 1) * 36000; // desidetik
+  return {
+    d, stops, dist: dist / PX_PER_M, stopSec, takeSec, bbox: [x0, y0, x1, y1],
+    start: [h.xy[s * 2], h.xy[s * 2 + 1]], end: [h.xy[(e - 1) * 2], h.xy[(e - 1) * 2 + 1]],
+    t0: h.t[s] / 10, t1: h.t[e - 1] / 10,
+    // file jam memotong lintasan di (jam-1):00 dan ±4,5 jam setelahnya
+    clipped: h.t[s] <= base + 5 || h.t[e - 1] >= base + 163000,
+    mayora: [...hit.entries()].map(([name, act]) => ({ name, label: splitShelfName(name).label, act })).sort((a, b) => b.act - a.act),
+  };
 }

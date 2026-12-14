@@ -7,7 +7,7 @@ import {
   HEAT_RAMP, aisleCount, aisleRank, aisleShare, fmt, heatColor, hourlyAvgPerDay, pct,
 } from "@/lib/metrics";
 import { Tooltip, TipRow, useTooltip } from "../Tooltip";
-import { ACTION_COLOR, ACTION_LABEL, type Dot, type Trail } from "@/lib/people";
+import { ACTION_COLOR, ACTION_LABEL, type Dot, type Journey, type Trail } from "@/lib/people";
 import { MAYORA_RED, MAYORA_SHELVES, mayoraStat, splitShelfName } from "@/lib/mayora";
 
 type VB = { x: number; y: number; w: number; h: number };
@@ -79,6 +79,10 @@ type Props = {
   onMayoraSelect?: (name: string | null) => void;
   mayoraCategory?: string | null;
   dimHeat?: boolean; // redupkan heatmap & badge (fokus rak Mayora)
+  mayoraFill?: Record<string, string> | null; // warna per rak (indeks/perubahan); null = merah Mayora
+  mayoraExtra?: (name: string) => React.ReactNode; // baris tambahan tooltip rak Mayora
+  journey?: Journey | null; // perjalanan satu pengunjung yang dipilih
+  onPersonPick?: (id: number | null) => void; // klik titik orang
   children?: React.ReactNode; // overlay (kartu tur, dsb)
 };
 
@@ -87,6 +91,7 @@ export default function FloorplanMap({
   hourIndex = null, view = null, highlight = null, children,
   peopleMode = false, peopleDots = [], peopleTrail = [], overlayImage = null, legendOverride,
   mayoraDate = "2026-11-16", mayoraSelected = null, onMayoraSelect, mayoraCategory = null, dimHeat = false,
+  mayoraFill = null, mayoraExtra, journey = null, onPersonPick,
 }: Props) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [vb, setVb] = useState<VB>(PRESETS.aisles.vb);
@@ -261,6 +266,16 @@ export default function FloorplanMap({
         onPointerMove={onPointerMove}
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
+        onClickCapture={(e) => {
+          // mode pergerakan: klik dekat titik orang = pilih orang itu (titik bergerak, jadi pakai radius layar)
+          if (!peopleMode || !onPersonPick || drag.current?.moved) return;
+          const p = toSvg(e.clientX, e.clientY);
+          const tol = Math.max(dotR * 2, 14 * pxScale());
+          let best: Dot | null = null, bd = tol;
+          for (const d of peopleDots) { const dd = Math.hypot(d.x - p.x, d.y - p.y); if (dd < bd) { bd = dd; best = d; } }
+          if (best) { e.stopPropagation(); onPersonPick(best.id); }
+          else if ((e.target as Element).tagName === "image") onPersonPick(null);
+        }}
         onClick={(e) => {
           if ((e.target as Element).tagName === "image" && !drag.current?.moved) onSelect?.(null);
         }}
@@ -365,12 +380,30 @@ export default function FloorplanMap({
           <g className="people-layer" pointerEvents="none">
             {peopleTrail.map((tr) => (
               <path key={"t" + tr.id} d={tr.d} fill="none" stroke={ACTION_COLOR[tr.a]} strokeWidth={dotR * 0.45}
-                strokeLinejoin="round" strokeLinecap="round" opacity={0.35} />
+                strokeLinejoin="round" strokeLinecap="round" opacity={journey ? 0.12 : 0.35} />
             ))}
             {peopleDots.map((d) => (
               <circle key={d.id} cx={d.x} cy={d.y} r={d.a ? dotR * 1.25 : dotR} fill={ACTION_COLOR[d.a]}
-                stroke="var(--surface-1)" strokeWidth={dotR * 0.35} opacity={d.o} />
+                stroke="var(--surface-1)" strokeWidth={dotR * 0.35} opacity={journey ? d.o * 0.3 : d.o} />
             ))}
+          </g>
+        )}
+        {peopleMode && journey && (
+          <g className="journey-layer" pointerEvents="none">
+            <path d={journey.d} fill="none" stroke="var(--surface-1)" strokeWidth={dotR * 1.3} strokeLinejoin="round" strokeLinecap="round" opacity={0.9} />
+            <path d={journey.d} fill="none" stroke="var(--journey)" strokeWidth={dotR * 0.6} strokeLinejoin="round" strokeLinecap="round" />
+            {journey.stops.map((p, i) => (
+              <circle key={i} cx={p.x} cy={p.y} r={dotR * 1.1} fill={ACTION_COLOR[p.a]} stroke="var(--surface-1)" strokeWidth={dotR * 0.3} />
+            ))}
+            <circle cx={journey.start[0]} cy={journey.start[1]} r={dotR * 1.5} fill="var(--surface-1)" stroke="var(--journey)" strokeWidth={dotR * 0.5} />
+            <rect x={journey.end[0] - dotR * 1.3} y={journey.end[1] - dotR * 1.3} width={dotR * 2.6} height={dotR * 2.6} rx={dotR * 0.4}
+              fill="var(--journey)" stroke="var(--surface-1)" strokeWidth={dotR * 0.3} />
+            {journey.cur && (
+              <>
+                <circle className="journey-ping" cx={journey.cur[0]} cy={journey.cur[1]} r={dotR * 2.6} fill="none" stroke="var(--journey)" strokeWidth={dotR * 0.35} />
+                <circle cx={journey.cur[0]} cy={journey.cur[1]} r={dotR * 1.4} fill="var(--journey)" stroke="var(--surface-1)" strokeWidth={dotR * 0.4} />
+              </>
+            )}
           </g>
         )}
 
@@ -384,7 +417,7 @@ export default function FloorplanMap({
               return (
                 <polygon key={s.name} points={s.poly.map((p) => p.join(",")).join(" ")}
                   className={`mayora-shelf ${sel ? "sel" : ""}`}
-                  style={{ fill: MAYORA_RED, stroke: sel ? "var(--text-primary)" : "#fff", strokeWidth: sel ? Math.max(4, vb.w / 260) : Math.max(2, vb.w / 600) }}
+                  style={{ fill: mayoraFill?.[s.name] ?? MAYORA_RED, stroke: sel ? "var(--text-primary)" : "#fff", strokeWidth: sel ? Math.max(4, vb.w / 260) : Math.max(2, vb.w / 600) }}
                   onMouseMove={(e) => !drag.current?.moved && show(e, (
                     <>
                       <div className="fw-bold d-flex align-items-center gap-1">
@@ -395,6 +428,7 @@ export default function FloorplanMap({
                       <TipRow k="Berhenti" v={`${fmt(st.berhenti)}${st.lewat ? ` (${pct((st.berhenti / st.lewat) * 100, 0)})` : ""}`} />
                       <TipRow k="Ambil produk" v={fmt(st.ambil)} />
                       {st.durasi != null && <TipRow k="Median lama berhenti" v={`${st.durasi.toLocaleString("id-ID")} dtk`} />}
+                      {mayoraExtra?.(s.name)}
                       <div className="text-body-secondary mt-1" style={{ fontSize: 11 }}>
                         {new Date(mayoraDate + "T00:00:00").toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "short" })} · ID pengunjung unik
                       </div>
@@ -470,6 +504,7 @@ export default function FloorplanMap({
             ))}
           </div>
           <div className="mt-1" style={{ fontSize: 11 }}>Berhenti = ≥20 dtk di depan rak · Ambil = model deteksi ambil produk ≥40 dtk</div>
+          {onPersonPick && <div className="mt-1 fw-semibold" style={{ fontSize: 11 }}><i className="bi bi-hand-index me-1" />Klik satu titik untuk melihat seluruh perjalanannya</div>}
         </div>
       )}
       {layers.heat && !mini && !peopleMode && !legendOverride && (
