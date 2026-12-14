@@ -83,6 +83,7 @@ type Props = {
   mayoraExtra?: (name: string) => React.ReactNode; // baris tambahan tooltip rak Mayora
   journey?: Journey | null; // perjalanan satu pengunjung yang dipilih
   onPersonPick?: (id: number | null) => void; // klik titik orang
+  svgOverlay?: (ctx: { vbw: number; moved: () => boolean; show: (e: React.MouseEvent, c: React.ReactNode) => void; hide: () => void }) => React.ReactNode;
   children?: React.ReactNode; // overlay (kartu tur, dsb)
 };
 
@@ -91,7 +92,7 @@ export default function FloorplanMap({
   hourIndex = null, view = null, highlight = null, children,
   peopleMode = false, peopleDots = [], peopleTrail = [], overlayImage = null, legendOverride,
   mayoraDate = "2026-11-16", mayoraSelected = null, onMayoraSelect, mayoraCategory = null, dimHeat = false,
-  mayoraFill = null, mayoraExtra, journey = null, onPersonPick,
+  mayoraFill = null, mayoraExtra, journey = null, onPersonPick, svgOverlay,
 }: Props) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [vb, setVb] = useState<VB>(PRESETS.aisles.vb);
@@ -374,6 +375,8 @@ export default function FloorplanMap({
         {overlayImage && (
           <image href={overlayImage} x={0} y={0} width={G.width} height={G.height} pointerEvents="none" />
         )}
+
+        {svgOverlay?.({ vbw: vb.w, moved: () => !!drag.current?.moved, show, hide })}
 
         {/* Orang (data posisi kamera) */}
         {peopleMode && (

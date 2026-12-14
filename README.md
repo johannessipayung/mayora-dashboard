@@ -73,5 +73,14 @@ Tiga mode di toolbar: **Heatmap aisle**, **Pergerakan orang**, **Titik berdiri**
 - Detail rak: funnel Lewat → Berhenti → Ambil, posisi vs rata-rata kategori Mayora dan median toko, tren indeks 16–30 Nov, tanda "banyak dilewati tapi jarang disinggahi", dan tabel banding dua tanggal.
 - Warna rak di peta: Merah (default), Indeks (sekuensial), atau Perubahan vs tanggal banding (diverging oranye = turun, ungu = naik).
 
+### Alur belanja (28–29 Nov 2026)
+- Sumber: `mayora_aeon_bsd_nov2026_28_29/core_events/core_shopper_paths_*.parquet` — urutan rak per `person_id` (+ dwell, gender, kelompok usia). Hanya kunjungan rak ≥3 dtk; kunjungan berurutan di rak yang sama digabung. Rak & lorong dari `core_roi_areas` (shelf) + `core_aisle_shelves`.
+- File: `public/flow/shelves.json` + `paths_YYYY-MM-DD.bin.gz` (format `PTH1`, gzip, didekompres di browser). Export: `export_flow.py`.
+- Semua statistik dihitung di browser, jadi filter langsung berlaku: tanggal, gender, usia, rentang jam, minimal singgah (≥3/10/30 dtk), arah alur, fokus Mayora.
+- Tanpa rak terpilih: warna rak = orang singgah, partikel = 30 perpindahan rak→rak terbanyak (jarak >±5 m).
+- Klik rak: partikel "datang dari" (oranye) dan "lalu ke" (biru), KPI singgah/median/rak pertama-terakhir, posisi dalam perjalanan, demografi vs semua pembeli (klik untuk filter), jam singgah (klik untuk filter jam), silang ke rak Mayora, jejak eksplorasi.
+- Replay: putar perjalanan satu pembeli acak (rak demi rak, lingkaran = lama singgah), bisa di-scrub, kecepatan 10/30/90×.
+- `camera_tracks` (kotak deteksi mentah per kamera) dan `camera_minutes` belum dipakai.
+
 ### Link tampilan
 - Mode, tanggal, tanggal banding, rak/kategori Mayora, warna rak, dan aisle terpilih disimpan di URL (`?mode=standing&date=2026-11-28&rak=…`).

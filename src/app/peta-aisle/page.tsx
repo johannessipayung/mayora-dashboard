@@ -13,6 +13,8 @@ import {
   indexColor, mayoraFocusBox, mayoraStat, splitShelfName, stopIndex, stopRate, takeRate,
 } from "@/lib/mayora";
 import { STAND_COLOR, STAND_LABEL, useStandingImage, useStandingMeta } from "@/lib/standing";
+import { DEFAULT_FILTER, FLOW_DATES, useFlowData, useFlowFocus, useFlowStats, type FlowFilter } from "@/lib/flow";
+import { FlowLayer, FlowLegend, FlowPanel, FlowToolbar, ReplayCard, useReplay, type FlowDir } from "@/components/flow/Flow";
 import { ACTION_COLOR, DAY_END, DAY_START, PEOPLE_DATE, fmtClock, usePeopleMeta, usePeoplePlayback } from "@/lib/people";
 
 type VB = { x: number; y: number; w: number; h: number };
@@ -383,7 +385,7 @@ function MapInner() {
   const [hour, setHour] = useState<number | null>(null);
   const [playing, setPlaying] = useState(false);
   const [tour, setTour] = useState<number | null>(null);
-  const [mode, setMode] = useState<"heat" | "people" | "standing">("heat");
+  const [mode, setMode] = useState<"heat" | "people" | "standing" | "flow">("heat");
   const [full, setFull] = useState(false);
   const [sideTab, setSideTab] = useState<"aisle" | "mayora">("aisle");
   const [mayoraSel, setMayoraSel] = useState<string | null>(null);
@@ -430,6 +432,54 @@ function MapInner() {
   const [trail, setTrail] = useState(true);
   const people = usePeoplePlayback(mode === "people", { trail });
   const meta = usePeopleMeta(mode === "people");
+  // ---- Alur belanja (28–29 Nov) ----
+  const [fDate, setFDate] = useState(FLOW_DATES[0].date);
+  const [fFilter, setFFilter] = useState<FlowFilter>(DEFAULT_FILTER);
+  const [fDir, setFDir] = useState<FlowDir>("both");
+  const [fMayora, setFMayora] = useState(false);
+  const [fTrail, setFTrail] = useState<number[]>([]);
+  const fSel = fTrail.length ? fTrail[fTrail.length - 1] : null;
+  const flow = useFlowData(mode === "flow", fDate);
+  const fStats = useFlowStats(flow.data, flow.geo, fFilter);
+  const fFocus = useFlowFocus(flow.data, flow.geo, fFilter, fSel);
+  const replay = useReplay(flow.data, fFilter);
+  const pickShelf = (s: number | null) => {
+    replay.stop();
+    setFTrail((t) => (s == null ? [] : t[t.length - 1] === s ? t : [...t.filter((x) => x !== s), s].slice(-6)));
+  };
+  useEffect(() => { replay.stop(); /* data/filter berubah */ // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fDate]);
+  const fitBox = (pts: [number, number][], minW = 1100) => {
+    if (!pts.length) return;
+    const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+    const w = Math.max(x1 - x0 + 500, minW), h = Math.max(y1 - y0 + 420, minW * 0.7);
+    setView({ x: (x0 + x1) / 2 - w / 2, y: (y0 + y1) / 2 - h / 2, w, h });
+  };
+  const lastFocus = useRef<number | null>(null);
+  useEffect(() => {
+    // zoom ke rak terpilih + rak asal/tujuan utamanya
+    if (!fFocus || fSel == null || !flow.geo || lastFocus.current === fSel) { if (fSel == null) lastFocus.current = null; return; }
+    lastFocus.current = fSel;
+    const S = flow.geo.shelves;
+    fitBox([fSel, ...fFocus.next.slice(0, 5).map((x) => x.s), ...fFocus.prev.slice(0, 5).map((x) => x.s)].map((s) => [S[s].cx, S[s].cy]));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fFocus, fSel]);
+  const startReplay = () => {
+    const pool = fFocus?.sample.length ? fFocus.sample : null;
+    if (!flow.data || !flow.geo) return;
+    let i: number;
+    if (pool) i = pool[Math.floor(Math.random() * pool.length)];
+    else {
+      let tries = 0;
+      do { i = Math.floor(Math.random() * flow.data.n); tries++; } while (tries < 50 && flow.data.off[i + 1] - flow.data.off[i] < 4);
+    }
+    replay.start(i);
+    const S = flow.geo.shelves;
+    const pts: [number, number][] = [];
+    for (let k = flow.data.off[i]; k < flow.data.off[i + 1]; k++) pts.push([S[flow.data.shelf[k]].cx, S[flow.data.shelf[k]].cy]);
+    fitBox(pts, 1300);
+  };
   const mDate = mode === "people" ? PEOPLE_DATE : sDate;
   useEffect(() => {
     if (!inited.current) return;
@@ -504,6 +554,7 @@ function MapInner() {
     if (inited.current) return;
     inited.current = true;
     if (params.get("mode") === "standing") setMode("standing");
+    if (params.get("mode") === "flow") setMode("flow");
     if (params.get("mode") === "people") {
       setMode("people");
       people.setPlaying(true);
@@ -594,6 +645,10 @@ function MapInner() {
                   onClick={() => { setMode("standing"); setTour(null); setHour(null); setPlaying(false); people.setPlaying(false); }}>
                   <i className="bi bi-geo-alt-fill me-1" />Titik berdiri
                 </button>
+                <button className={`btn ${mode === "flow" ? "btn-secondary" : "btn-outline-secondary"}`}
+                  onClick={() => { setMode("flow"); setTour(null); setHour(null); setPlaying(false); people.setPlaying(false); setView({ ...PRESETS.supermarket.vb }); }}>
+                  <i className="bi bi-signpost-split-fill me-1" />Alur belanja <span className="badge-new">Baru</span>
+                </button>
               </div>
               <div className="vr d-none d-md-block" />
               <div className="btn-group seg-control" role="group" aria-label="Preset tampilan">
@@ -615,8 +670,11 @@ function MapInner() {
                   <i className={`bi ${full ? "bi-fullscreen-exit" : "bi-arrows-fullscreen"}`} /> <span className="d-none d-lg-inline">{full ? "Keluar" : "Layar penuh"}</span>
                 </button>
               </div>
-              {mode !== "people" && <div className="vr d-none d-md-block" />}
-              {mode === "standing" ? (
+              {mode !== "people" && mode !== "flow" && <div className="vr d-none d-md-block" />}
+              {mode === "flow" ? (
+                <FlowToolbar date={fDate} setDate={setFDate} f={fFilter} setF={setFFilter} dir={fDir} setDir={setFDir}
+                  mayoraOnly={fMayora} setMayoraOnly={setFMayora} persons={fStats?.persons ?? null} loading={flow.loading} />
+              ) : mode === "standing" ? (
                 <div className="d-flex align-items-center gap-2 w-100 pt-2 mt-1 border-top flex-wrap">
                   <div className="d-flex gap-1 flex-wrap" role="group" aria-label="Tanggal">
                     {(sMeta?.dates ?? []).map((d) => {
@@ -692,9 +750,13 @@ function MapInner() {
                     period={period}
                     selected={selected}
                     onSelect={pick}
-                    layers={layers}
+                    layers={mode === "flow" ? { ...layers, mayora: false, shelves: false, top3: false, route: false } : layers}
                     height={full ? "100vh" : "min(72vh, 760px)"}
-                    hourIndex={mode === "people" ? null : hour}
+                    hourIndex={mode === "people" || mode === "flow" ? null : hour}
+                    svgOverlay={mode === "flow" && flow.geo && fStats ? (ctx) => (
+                      <FlowLayer ctx={ctx} geo={flow.geo!} stats={fStats} focus={fFocus} sel={fSel} onSel={pickShelf} dir={fDir}
+                        replay={replay.st} mayoraOnly={fMayora} />
+                    ) : undefined}
                     view={view}
                     highlight={highlight}
                     peopleMode={mode !== "heat"}
@@ -708,7 +770,7 @@ function MapInner() {
                     mayoraCategory={mayoraCat}
                     onMayoraSelect={(n) => { setMayoraSel(n); if (n) { setSideTab("mayora"); setSideOpen(true); } }}
                     overlayImage={mode === "standing" ? sImg.url : null}
-                    legendOverride={mode === "standing" ? (
+                    legendOverride={mode === "flow" ? <FlowLegend sel={fSel != null} replay={!!replay.st} /> : mode === "standing" ? (
                       <>
                         <div className="fw-semibold mb-1" style={{ color: "var(--text-primary)" }}>1 titik = 1 pengunjung berdiri di satu lokasi</div>
                         <div className="d-flex flex-wrap gap-2">
@@ -733,6 +795,27 @@ function MapInner() {
                       <button className="side-reopen" onClick={() => setSideOpen(true)} title="Tampilkan panel aisle">
                         <i className="bi bi-chevron-bar-left" /><span>Aisle</span>
                       </button>
+                    )}
+                    {mode === "flow" && flow.geo && replay.st && (
+                      <ReplayCard geo={flow.geo} rp={replay.st} ctl={replay} onNext={startReplay} />
+                    )}
+                    {mode === "flow" && !replay.st && (
+                      <div className="people-panel flow-intro">
+                        {flow.error ? <div className="text-danger">Gagal memuat data: {flow.error}</div> : flow.loading ? (
+                          <div><span className="spinner-border spinner-border-sm me-2" />Memuat alur belanja {FLOW_DATES.find((d) => d.date === fDate)?.label}…</div>
+                        ) : (
+                          <>
+                            <div className="text-body-secondary" style={{ fontSize: 11 }}>{FLOW_DATES.find((d) => d.date === fDate)?.label} · {String(fFilter.h0).padStart(2, "0")}:00–{String(fFilter.h1 + 1).padStart(2, "0")}:00</div>
+                            <div className="d-flex align-items-baseline justify-content-between">
+                              <span className="count" style={{ fontSize: "1.45rem" }}>{fmt(fStats?.persons ?? 0)}</span><span className="text-body-secondary">pembeli</span>
+                            </div>
+                            <div className="mt-1" style={{ fontSize: 12 }}>
+                              {fSel == null ? <><i className="bi bi-hand-index me-1" />Klik rak mana saja untuk melihat alurnya.</> : <>Partikel mengalir dari rak asal → rak terpilih → rak tujuan.</>}
+                            </div>
+                            <button className="btn btn-sm btn-outline-secondary w-100 mt-2" onClick={startReplay}><i className="bi bi-shuffle me-1" />Putar pembeli acak</button>
+                          </>
+                        )}
+                      </div>
                     )}
                     {mode === "standing" && (
                       <div className="people-panel">
@@ -858,7 +941,14 @@ function MapInner() {
                 </div>
               </div>
             </div>
-            {sideOpen && (
+            {sideOpen && mode === "flow" && (
+            <div className="col-xl-3 side-col">
+              <button className="side-hide" onClick={() => setSideOpen(false)} title="Sembunyikan panel" aria-label="Sembunyikan panel"><i className="bi bi-chevron-bar-right" /></button>
+              <FlowPanel geo={flow.geo} stats={fStats} focus={fFocus} sel={fSel} onSel={pickShelf} trail={fTrail}
+                onTrail={(i) => setFTrail((t) => t.slice(0, i + 1))} f={fFilter} setF={setFFilter} onReplay={startReplay} mayoraOnly={fMayora} date={fDate} />
+            </div>
+            )}
+            {sideOpen && mode !== "flow" && (
             <div className="col-xl-3 side-col">
               <button className="side-hide" onClick={() => setSideOpen(false)} title="Sembunyikan panel" aria-label="Sembunyikan panel aisle">
                 <i className="bi bi-chevron-bar-right" />
