@@ -13,7 +13,7 @@ import {
   indexColor, mayoraFocusBox, mayoraStat, splitShelfName, stopIndex, stopRate, takeRate,
 } from "@/lib/mayora";
 import { STAND_COLOR, STAND_LABEL, useStandingImage, useStandingMeta } from "@/lib/standing";
-import { DEFAULT_FILTER, FLOW_DATES, useFlowData, useFlowFocus, useFlowStats, type FlowFilter } from "@/lib/flow";
+import { DEFAULT_FILTER, FLOW_DATES, completeness, personPath, useFlowData, useFlowFocus, useFlowStats, type FlowFilter } from "@/lib/flow";
 import { FlowLayer, FlowLegend, FlowPanel, FlowToolbar, ReplayCard, useReplay, type FlowDir } from "@/components/flow/Flow";
 import { ACTION_COLOR, DAY_END, DAY_START, PEOPLE_DATE, fmtClock, usePeopleMeta, usePeoplePlayback } from "@/lib/people";
 
@@ -438,6 +438,7 @@ function MapInner() {
   const [fDir, setFDir] = useState<FlowDir>("both");
   const [fMayora, setFMayora] = useState(false);
   const [fTrail, setFTrail] = useState<number[]>([]);
+  const [preferFull, setPreferFull] = useState(true);
   const fSel = fTrail.length ? fTrail[fTrail.length - 1] : null;
   const flow = useFlowData(mode === "flow", fDate);
   const fStats = useFlowStats(flow.data, flow.geo, fFilter);
@@ -468,11 +469,21 @@ function MapInner() {
   const startReplay = () => {
     const pool = fFocus?.sample.length ? fFocus.sample : null;
     if (!flow.data || !flow.geo) return;
-    let i: number;
-    if (pool) i = pool[Math.floor(Math.random() * pool.length)];
-    else {
-      let tries = 0;
-      do { i = Math.floor(Math.random() * flow.data.n); tries++; } while (tries < 50 && flow.data.off[i + 1] - flow.data.off[i] < 4);
+    const d = flow.data, geo = flow.geo;
+    const draw = () => {
+      let j: number, tries = 0;
+      if (pool) return pool[Math.floor(Math.random() * pool.length)];
+      do { j = Math.floor(Math.random() * d.n); tries++; } while (tries < 50 && d.off[j + 1] - d.off[j] < 4);
+      return j;
+    };
+    // utamakan perjalanan lengkap (mulai dekat pintu, berakhir dekat kasir) bila diminta
+    let i = draw();
+    if (preferFull) {
+      for (let t = 0; t < 600; t++) {
+        const c = draw();
+        const pp = personPath(d, c, fFilter);
+        if (pp.steps.length && completeness(geo, pp).kind === "full") { i = c; break; }
+      }
     }
     replay.start(i);
     const S = flow.geo.shelves;
@@ -797,7 +808,7 @@ function MapInner() {
                       </button>
                     )}
                     {mode === "flow" && flow.geo && replay.st && (
-                      <ReplayCard geo={flow.geo} rp={replay.st} ctl={replay} onNext={startReplay} />
+                      <ReplayCard geo={flow.geo} rp={replay.st} ctl={replay} onNext={startReplay} preferFull={preferFull} setPreferFull={setPreferFull} />
                     )}
                     {mode === "flow" && !replay.st && (
                       <div className="people-panel flow-intro">

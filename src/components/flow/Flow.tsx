@@ -5,7 +5,7 @@ import { TipRow } from "../Tooltip";
 import { fmt, pct } from "@/lib/metrics";
 import { MAYORA_RED } from "@/lib/mayora";
 import {
-  AGE_LABEL, FLOW_DATES, FLOW_RAMP, fmtDur, fmtHM, personPath, visitColor,
+  AGE_LABEL, CHECKOUTS, COMPLETE_COLOR, FLOW_DATES, FLOW_RAMP, completeness, fmtDur, fmtHM, personPath, visitColor,
   type FlowData, type FlowFilter, type FlowGeo, type FlowStats, type Replay, type ShelfFocus,
 } from "@/lib/flow";
 
@@ -203,14 +203,36 @@ function ReplayLayer({ geo, rp, u }: { geo: FlowGeo; rp: ReplayState; u: number 
           fill={S[x.s].m ? MAYORA_RED : "var(--journey)"} fillOpacity={0.35} stroke={S[x.s].m ? MAYORA_RED : "var(--journey)"} strokeWidth={r * 0.2} />
       ))}
       {pos.dwelling && <circle cx={pos.x} cy={pos.y} r={r * (1.6 + 2.4 * pos.f)} fill="none" stroke="var(--journey)" strokeWidth={r * 0.3} opacity={1 - pos.f * 0.7} />}
+      {CHECKOUTS.map(([x, y], i) => (
+        <g key={"k" + i} opacity={0.9}>
+          <rect x={x - r * 0.9} y={y - r * 0.9} width={r * 1.8} height={r * 1.8} rx={r * 0.3} fill="var(--surface-1)" stroke="#2b8a3e" strokeWidth={r * 0.25} />
+          <text x={x} y={y + r * 0.45} textAnchor="middle" fontSize={r * 1.2} fontWeight={800} fill="#2b8a3e">K</text>
+        </g>
+      ))}
+      {(() => {
+        const a = S[st[0].s], b = S[st[st.length - 1].s];
+        const close = Math.hypot(a.cx - b.cx, a.cy - b.cy) < r * 14;
+        return (
+          <>
+            <g>
+              <circle cx={a.cx} cy={a.cy} r={r * 1.3} fill="var(--surface-1)" stroke="var(--journey)" strokeWidth={r * 0.4} />
+              <text x={a.cx} y={a.cy + r * 3.2} textAnchor="middle" fontSize={r * 1.6} className="flow-replay-label">Awal tercatat</text>
+            </g>
+            <g opacity={pos.k === st.length - 1 ? 1 : 0.55}>
+              <rect x={b.cx - r * 1.2} y={b.cy - r * 1.2} width={r * 2.4} height={r * 2.4} rx={r * 0.4} fill="var(--journey)" stroke="var(--surface-1)" strokeWidth={r * 0.35} />
+              <text x={b.cx} y={close ? Math.max(a.cy + r * 5.4, b.cy + r * 3.4) : b.cy + r * 3.4} textAnchor="middle" fontSize={r * 1.6} className="flow-replay-label">Akhir tercatat</text>
+            </g>
+          </>
+        );
+      })()}
       <circle cx={pos.x} cy={pos.y} r={r * 1.4} fill="var(--journey)" stroke="var(--surface-1)" strokeWidth={r * 0.45} />
       <text x={pos.x} y={pos.y - r * 2.4} textAnchor="middle" fontSize={r * 2.2} className="flow-replay-label">{S[st[pos.k].s].n}</text>
     </g>
   );
 }
 
-export function ReplayCard({ geo, rp, ctl, onNext }: {
-  geo: FlowGeo; rp: ReplayState; ctl: ReturnType<typeof useReplay>; onNext: () => void;
+export function ReplayCard({ geo, rp, ctl, onNext, preferFull, setPreferFull }: {
+  geo: FlowGeo; rp: ReplayState; ctl: ReturnType<typeof useReplay>; onNext: () => void; preferFull: boolean; setPreferFull: (b: boolean) => void;
 }) {
   const S = geo.shelves, r = rp.rep;
   const pos = replayPos(geo, r, rp.clock);
@@ -221,6 +243,8 @@ export function ReplayCard({ geo, rp, ctl, onNext }: {
   }, [pos.k]);
   const end = lastT(r);
   const nM = r.steps.filter((x) => S[x.s].m).length;
+  const cp = completeness(geo, r);
+  const col = COMPLETE_COLOR[cp.kind];
   return (
     <div className="replay-card">
       <div className="d-flex justify-content-between align-items-start">
@@ -232,6 +256,20 @@ export function ReplayCard({ geo, rp, ctl, onNext }: {
           </div>
         </div>
         <button className="btn btn-sm btn-link text-body-secondary p-0" onClick={ctl.stop} aria-label="Tutup replay"><i className="bi bi-x-lg" /></button>
+      </div>
+      <div className="replay-complete" style={{ borderColor: col }}>
+        <div className="d-flex align-items-center gap-2">
+          <span className="chip-c" style={{ background: col }}>{cp.label}</span>
+          <span className="d-flex gap-2 text-body-secondary" style={{ fontSize: 11 }}>
+            <span title="Jarak rak pertama ke pintu masuk supermarket"><i className="bi bi-door-open" /> {Math.round(cp.startM)} m</span>
+            <span title="Jarak rak terakhir ke kasir"><i className="bi bi-cart-check" /> {Math.round(cp.endM)} m</span>
+          </span>
+        </div>
+        <div className="mt-1" style={{ fontSize: 11 }}>{cp.hint}</div>
+        <details className="text-body-secondary mt-1" style={{ fontSize: 10.5 }}>
+          <summary>Apa arti awal & akhir?</summary>
+          ○ Awal = rak pertama tercatat · ■ Akhir = rak terakhir tercatat (setelahnya tidak terdeteksi lagi: keluar/ke kasir, atau tracking putus). Kasir tidak tercatat di data, jadi diperkirakan dari jarak (≤10 m pintu, ≤8 m kasir).
+        </details>
       </div>
       <div className="d-flex gap-3 my-1" style={{ fontSize: 12 }}>
         <span><span className="text-body-secondary">Jam</span> <b>{fmtHM(r.start + rp.clock)}</b></span>
@@ -248,6 +286,10 @@ export function ReplayCard({ geo, rp, ctl, onNext }: {
           ))}
         </div>
         <button className="btn btn-sm btn-outline-secondary ms-auto" onClick={onNext} title="Pembeli acak lain"><i className="bi bi-shuffle" /> Lain</button>
+      </div>
+      <div className="form-check form-switch mb-2">
+        <input className="form-check-input" type="checkbox" id="pref-full" checked={preferFull} onChange={(e) => setPreferFull(e.target.checked)} />
+        <label className="form-check-label" htmlFor="pref-full" style={{ fontSize: 12 }}>Utamakan perjalanan lengkap saat acak</label>
       </div>
       <div className="replay-steps" ref={listRef}>
         {r.steps.map((x, k) => (

@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
+import fpGeo from "@/data/floorplan-geometry.json";
 
 /**
  * Alur belanja 28–29 Nov 2026 dari core_shopper_paths (urutan rak per person_id + dwell).
@@ -226,3 +227,26 @@ export function useFlowStats(data: FlowData | null, geo: FlowGeo | null, f: Flow
 export function useFlowFocus(data: FlowData | null, geo: FlowGeo | null, f: FlowFilter, sel: number | null) {
   return useMemo(() => (data && geo && sel != null ? computeFocus(data, geo, f, sel) : null), [data, geo, f, sel]);
 }
+
+/* ---- kelengkapan perjalanan (replay) ---- */
+const PXM = 31.4465;
+const FP = fpGeo as { entrances: { name: string; type: string; pts: number[][] }[] };
+const cen = (pts: number[][]) => [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.reduce((s, p) => s + p[1], 0) / pts.length];
+const ENTRANCES = FP.entrances.filter((e) => e.type === "entrance" && e.name.includes("Supermarket")).map((e) => cen(e.pts));
+export const CHECKOUTS = FP.entrances.filter((e) => e.type === "checkout").map((e) => cen(e.pts));
+export const NEAR_ENTRANCE_M = 10;
+export const NEAR_CHECKOUT_M = 8;
+const nearest = (x: number, y: number, pts: number[][]) => Math.min(...pts.map((p) => Math.hypot(p[0] - x, p[1] - y))) / PXM;
+
+export type Completeness = { kind: "full" | "noStart" | "noEnd" | "partial"; startM: number; endM: number; label: string; hint: string };
+/** Perkiraan apakah replay mencakup seluruh kunjungan: awal dekat pintu masuk supermarket & akhir dekat kasir. */
+export function completeness(geo: FlowGeo, r: Replay): Completeness {
+  const S = geo.shelves, a = S[r.steps[0].s], b = S[r.steps[r.steps.length - 1].s];
+  const startM = nearest(a.cx, a.cy, ENTRANCES), endM = nearest(b.cx, b.cy, CHECKOUTS);
+  const okS = startM <= NEAR_ENTRANCE_M, okE = endM <= NEAR_CHECKOUT_M && r.steps.length >= 4;
+  if (okS && okE) return { kind: "full", startM, endM, label: "Perjalanan lengkap", hint: "Mulai dekat pintu masuk & berakhir dekat kasir — kemungkinan besar 1 kunjungan utuh." };
+  if (okE) return { kind: "noStart", startM, endM, label: "Awal terpotong", hint: `Rak pertama ±${Math.round(startM)} m dari pintu masuk — awal kunjungan kemungkinan tercatat dengan ID lain.` };
+  if (okS) return { kind: "noEnd", startM, endM, label: "Akhir terpotong", hint: `Rak terakhir ±${Math.round(endM)} m dari kasir — tracking kemungkinan putus sebelum orang ini selesai.` };
+  return { kind: "partial", startM, endM, label: "Potongan tengah", hint: `Tidak mulai dekat pintu (±${Math.round(startM)} m) dan tidak berakhir dekat kasir (±${Math.round(endM)} m) — hanya sebagian perjalanan.` };
+}
+export const COMPLETE_COLOR: Record<Completeness["kind"], string> = { full: "#2b8a3e", noStart: "#e8590c", noEnd: "#e8590c", partial: "#868e96" };

@@ -80,6 +80,9 @@ Tiga mode di toolbar: **Heatmap aisle**, **Pergerakan orang**, **Titik berdiri**
 - Tanpa rak terpilih: warna rak = orang singgah, partikel = 30 perpindahan rak→rak terbanyak (jarak >±5 m).
 - Klik rak: partikel "datang dari" (oranye) dan "lalu ke" (biru), KPI singgah/median/rak pertama-terakhir, posisi dalam perjalanan, demografi vs semua pembeli (klik untuk filter), jam singgah (klik untuk filter jam), silang ke rak Mayora, jejak eksplorasi.
 - Replay: putar perjalanan satu pembeli acak (rak demi rak, lingkaran = lama singgah), bisa di-scrub, kecepatan 10/30/90×.
+  - Awal = rak pertama yang tercatat; akhir = rak terakhir yang tercatat (setelahnya tidak terdeteksi lagi). Kasir/pintu tidak tercatat di core_shopper_paths.
+  - Label kelengkapan: **Perjalanan lengkap** (rak pertama ≤10 m dari pintu masuk supermarket dan rak terakhir ≤8 m dari kasir, ≥4 rak), **Awal terpotong**, **Akhir terpotong**, atau **Potongan tengah**. Pada 28 Nov ±10% person_id tergolong lengkap.
+  - Opsi "Utamakan perjalanan lengkap saat acak" (default aktif).
 - `camera_tracks` (kotak deteksi mentah per kamera) dan `camera_minutes` belum dipakai.
 
 ### Link tampilan
