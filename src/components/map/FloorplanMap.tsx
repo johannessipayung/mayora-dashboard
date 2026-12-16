@@ -191,6 +191,22 @@ export default function FloorplanMap({
     const h = c.h * f;
     animateTo({ x: c.x + (c.w - w) / 2, y: c.y + (c.h - h) / 2, w, h }, 300);
   };
+  // shortcut keyboard: + / − zoom, 0 reset
+  const zoomRef = useRef(zoomBy);
+  zoomRef.current = zoomBy;
+  useEffect(() => {
+    if (mini) return;
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA" || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (document.querySelector(".qs-backdrop")) return;
+      if (e.key === "+" || e.key === "=") zoomRef.current(0.7);
+      else if (e.key === "-" || e.key === "_") zoomRef.current(1 / 0.7);
+      else if (e.key === "0") animateTo(PRESETS.aisles.vb);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [mini, animateTo]);
 
   // ---- data per aisle ----
   const aisleData = useMemo(() => {
@@ -479,9 +495,9 @@ export default function FloorplanMap({
 
       {!mini && (
         <div className="map-controls">
-          <button className="btn btn-sm" onClick={() => zoomBy(0.7)} aria-label="Perbesar" title="Perbesar"><i className="bi bi-plus-lg" /></button>
-          <button className="btn btn-sm" onClick={() => zoomBy(1 / 0.7)} aria-label="Perkecil" title="Perkecil"><i className="bi bi-dash-lg" /></button>
-          <button className="btn btn-sm" onClick={() => animateTo(PRESETS.aisles.vb)} aria-label="Reset tampilan" title="Reset tampilan"><i className="bi bi-arrows-angle-contract" /></button>
+          <button className="btn btn-sm" onClick={() => zoomBy(0.7)} aria-label="Perbesar" title="Perbesar (+)"><i className="bi bi-plus-lg" /></button>
+          <button className="btn btn-sm" onClick={() => zoomBy(1 / 0.7)} aria-label="Perkecil" title="Perkecil (−)"><i className="bi bi-dash-lg" /></button>
+          <button className="btn btn-sm" onClick={() => animateTo(PRESETS.aisles.vb)} aria-label="Reset tampilan" title="Reset tampilan (0)"><i className="bi bi-arrows-angle-contract" /></button>
         </div>
       )}
 

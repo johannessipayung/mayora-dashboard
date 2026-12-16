@@ -13,7 +13,8 @@ import {
   indexColor, mayoraFocusBox, mayoraStat, splitShelfName, stopIndex, stopRate, takeRate,
 } from "@/lib/mayora";
 import { STAND_COLOR, STAND_LABEL, useStandingImage, useStandingMeta } from "@/lib/standing";
-import { DEFAULT_FILTER, FLOW_DATES, completeness, personPath, useFlowData, useFlowFocus, useFlowStats, type FlowFilter } from "@/lib/flow";
+import { DEFAULT_FILTER, FLOW_DATES, completeness, loadGeo, personPath, useFlowData, useFlowFocus, useFlowStats, type FlowFilter, type FlowGeo } from "@/lib/flow";
+import { CoachCard, HelpModal, QuickSearch, type GuideStep, type SearchItem } from "@/components/map/Guide";
 import { FlowLayer, FlowLegend, FlowPanel, FlowToolbar, ReplayCard, useReplay, type FlowDir } from "@/components/flow/Flow";
 import { ACTION_COLOR, DAY_END, DAY_START, PEOPLE_DATE, fmtClock, usePeopleMeta, usePeoplePlayback } from "@/lib/people";
 
@@ -403,6 +404,7 @@ function MapInner() {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+  const keyRef = useRef<(e: KeyboardEvent) => void>(() => {});
   const toggleFull = (on: boolean) => {
     setFull(on);
     if (on) stageRef.current?.requestFullscreen?.().catch(() => {});
@@ -411,12 +413,7 @@ function MapInner() {
   useEffect(() => {
     // keluar dari fullscreen browser (Esc) = keluar mode layar penuh
     const onFs = () => { if (!document.fullscreenElement) setFull(false); };
-    const onKey = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
-      if (e.key === "f" || e.key === "F") setFull((f) => { const n = !f; if (n) stageRef.current?.requestFullscreen?.().catch(() => {}); else if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); return n; });
-      if (e.key === "Escape") setFull(false);
-    };
+    const onKey = (e: KeyboardEvent) => keyRef.current(e);
     document.addEventListener("fullscreenchange", onFs);
     window.addEventListener("keydown", onKey);
     return () => { document.removeEventListener("fullscreenchange", onFs); window.removeEventListener("keydown", onKey); };
@@ -630,11 +627,158 @@ function MapInner() {
     }
   };
 
+
+  // ---------------- Mode, panduan, cari cepat, shortcut ----------------
+  const MODES = ["heat", "people", "standing", "flow"] as const;
+  type Mode = (typeof MODES)[number];
+  function switchMode(m: Mode) {
+    if (m === mode) return;
+    setTour(null); setHour(null); setPlaying(false);
+    setMode(m);
+    people.setPlaying(m === "people");
+    if (m === "flow") { setView({ ...PRESETS.supermarket.vb }); setSelected(null); }
+  }
+  const [guideOpen, setGuideOpenS] = useState(true);
+  useEffect(() => { try { if (localStorage.getItem("peta-guide") === "0") setGuideOpenS(false); } catch { /* */ } }, []);
+  const setGuideOpen = (v: boolean) => { setGuideOpenS(v); try { localStorage.setItem("peta-guide", v ? "1" : "0"); } catch { /* */ } };
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [geoAll, setGeoAll] = useState<FlowGeo | null>(null);
+  useEffect(() => { if (searchOpen && !geoAll) loadGeo().then(setGeoAll).catch(() => {}); }, [searchOpen, geoAll]);
+
+  // langkah yang pernah selesai tetap dicentang selama sesi
+  const conds: Record<string, boolean> = {
+    "heat-aisle": !!selected, "heat-hour": hour != null, "heat-mayora": sideTab === "mayora" && sideOpen, "heat-tour": tour != null,
+    "people-pick": !!j, "people-mayora": !!j && !!mayoraSel, "people-time": people.time >= 17 * 3600,
+    "st-date": sDate !== "2026-11-16", "st-hour": sHour != null, "st-mayora": !!mayoraSel,
+    "flow-shelf": fSel != null, "flow-dir": fDir !== "both", "flow-chain": fTrail.length > 1, "flow-replay": !!replay.st,
+  };
+  const [seen, setSeen] = useState<Record<string, true>>({});
+  useEffect(() => {
+    const add = Object.keys(conds).filter((k) => conds[k] && !seen[k]);
+    if (add.length) setSeen((x) => { const n = { ...x }; for (const k of add) n[k] = true; return n; });
+  });
+  const done = (k: string) => conds[k] || !!seen[k];
+  const openMayoraTab = () => { setSideTab("mayora"); setSideOpen(true); setLayers((l) => ({ ...l, mayora: true })); };
+  const topFlowShelf = () => {
+    if (!fStats) return null;
+    let b = -1, bv = -1;
+    for (let i = 0; i < fStats.visits.length; i++) if (fStats.visits[i] > bv && (!fMayora || flow.geo?.shelves[i].m)) { bv = fStats.visits[i]; b = i; }
+    return b < 0 ? null : b;
+  };
+  const satDate = sMeta?.dates.find((d) => d.date === "2026-11-28")?.date ?? sMeta?.dates[sMeta.dates.length - 1]?.date;
+  const guide: { label: string; icon: string; intro: string; steps: GuideStep[] } =
+    mode === "heat" ? {
+      label: "Heatmap aisle", icon: "bi-thermometer-half", intro: "Makin merah aisle-nya, makin banyak orang yang melintas.",
+      steps: [
+        { id: "heat-aisle", title: "Buka aisle", done: done("heat-aisle"),
+          text: <>Arahkan kursor ke aisle untuk melihat angkanya, lalu <b>klik</b> untuk membuka detail di panel kanan.</>,
+          action: { label: "Buka aisle #1", icon: "bi-cursor", run: () => { setSideTab("aisle"); setSideOpen(true); pick(AISLES[0].name); focus(AISLES[0].name); } } },
+        { id: "heat-hour", title: "Per jam", done: done("heat-hour"),
+          text: <>Geser slider jam di toolbar atau tekan <kbd>Spasi</kbd> untuk memutar traffic pintu masuk per jam.</>,
+          action: { label: "Putar per jam", icon: "bi-play-fill", run: () => { if (hour == null) setHour(0); setPlaying(true); } } },
+        { id: "heat-mayora", title: "Rak Mayora", done: done("heat-mayora"),
+          text: <>Tab <b>Rak Mayora</b> menyorot 41 rak Mayora di peta. Klik satu rak untuk funnel lewat → berhenti → ambil.</>,
+          action: { label: "Buka Rak Mayora", icon: "bi-star-fill", run: openMayoraTab } },
+        { id: "heat-tour", title: "Tur insight", done: done("heat-tour"),
+          text: <>Tur singkat 5 langkah yang merangkum temuan utama laporan: 3 aisle teratas dan rute inspeksi.</>,
+          action: { label: "Mulai tur", icon: "bi-play-circle", run: () => goTour(0) } },
+      ],
+    } : mode === "people" ? {
+      label: "Pergerakan orang", icon: "bi-people-fill", intro: "Setiap titik = 1 orang. Warna = sedang jalan, berhenti, atau mengambil produk.",
+      steps: [
+        { id: "people-pick", title: "Pilih orang", done: done("people-pick"),
+          text: <><b>Klik satu titik</b> untuk melihat jalur lengkapnya, lama di toko, dan rak Mayora yang ia lewati.</>,
+          action: { label: "Pilih orang acak", icon: "bi-shuffle", run: () => { const d = people.dots; if (d.length) pickPerson(d[Math.floor(Math.random() * d.length)].id); } } },
+        { id: "people-mayora", title: "Rak yang dilewati", done: done("people-mayora"),
+          text: <>Di kartu perjalanan (kiri atas), klik label rak Mayora untuk membuka funnel rak itu di panel kanan.</> },
+        { id: "people-time", title: "Jam ramai", done: done("people-time"),
+          text: <>Klik batang jam di kartu kiri atas, atau lompat langsung ke jam ramai sore. <kbd>Spasi</kbd> = putar/jeda.</>,
+          action: { label: "Lompat ke 17:00", icon: "bi-skip-forward-fill", run: () => { people.setTime(17 * 3600); people.setPlaying(true); } } },
+      ],
+    } : mode === "standing" ? {
+      label: "Titik berdiri", icon: "bi-geo-alt-fill", intro: "Setiap titik = 1 orang yang berdiri. Warnanya membedakan berhenti dan mengambil produk (lihat legenda).",
+      steps: [
+        { id: "st-date", title: "Pilih tanggal", done: done("st-date"),
+          text: <>Pilih tanggal di toolbar. Sabtu–Minggu biasanya jauh lebih ramai.</>,
+          action: satDate ? { label: "Lihat Sabtu 28 Nov", icon: "bi-calendar-event", run: () => setSDate(satDate) } : undefined },
+        { id: "st-hour", title: "Pilih jam", done: done("st-hour"),
+          text: <>Klik batang jam di kartu kiri atas untuk melihat satu jam saja. Klik lagi untuk kembali ke semua jam.</>,
+          action: { label: "Lihat jam 17:00", icon: "bi-clock", run: () => setSHour(17) } },
+        { id: "st-mayora", title: "Funnel rak Mayora", done: done("st-mayora"),
+          text: <>Di tab <b>Rak Mayora</b>, klik satu rak untuk melihat berapa yang lewat, berhenti, dan mengambil, serta indeks dibanding rak lain.</>,
+          action: { label: "Buka Rak Mayora", icon: "bi-star-fill", run: openMayoraTab } },
+      ],
+    } : {
+      label: "Alur belanja", icon: "bi-signpost-split-fill", intro: "Lihat urutan rak yang dikunjungi pembeli: dari mana mereka datang dan ke mana sesudahnya.",
+      steps: [
+        { id: "flow-shelf", title: "Pilih rak", done: done("flow-shelf"),
+          text: <><b>Klik rak</b> di peta atau di daftar kanan. Partikel akan mengalir dari rak asal ke rak tujuan.</>,
+          action: { label: fMayora ? "Pilih rak Mayora teramai" : "Pilih rak teramai", icon: "bi-cursor", run: () => { const b = topFlowShelf(); if (b != null) { setSideOpen(true); pickShelf(b); } } } },
+        { id: "flow-dir", title: "Baca arah", done: done("flow-dir"),
+          text: <><span style={{ color: "var(--flow-prev)", fontWeight: 700 }}>Oranye</span> = rak sebelum (datang dari), <span style={{ color: "var(--flow-next)", fontWeight: 700 }}>biru</span> = rak sesudah (lalu ke). Nomor #1 = paling sering. Ganti arah di toolbar untuk fokus satu sisi.</>,
+          action: { label: "Tampilkan Datang dari", icon: "bi-arrow-left", run: () => setFDir("prev") } },
+        { id: "flow-chain", title: "Telusuri", done: done("flow-chain"),
+          text: <>Klik rak di daftar <b>Lalu ke</b> untuk mengikuti pembeli ke rak berikutnya. Jejaknya muncul di atas panel dan bisa diklik untuk kembali.</>,
+          action: fFocus?.next[0] && flow.geo ? { label: `Ikuti ke ${(() => { const n = flow.geo!.shelves[fFocus.next[0].s].n; return n.length > 22 ? n.slice(0, 21) + "…" : n; })()}`, icon: "bi-arrow-right", run: () => pickShelf(fFocus.next[0].s) } : undefined },
+        { id: "flow-replay", title: "Replay", done: done("flow-replay"),
+          text: <>Tonton perjalanan 1 pembeli dari rak ke rak. Label hijau <b>Perjalanan lengkap</b> = kemungkinan dari pintu sampai kasir.</>,
+          action: flow.data ? { label: "Putar replay", icon: "bi-play-circle", run: startReplay } : undefined },
+      ],
+    };
+
+  const searchItems: SearchItem[] = !searchOpen ? [] : (() => {
+    const it: SearchItem[] = [];
+    const modeMeta: [Mode, string, string][] = [["heat", "Heatmap aisle", "bi-thermometer-half"], ["people", "Pergerakan orang", "bi-people-fill"], ["standing", "Titik berdiri", "bi-geo-alt-fill"], ["flow", "Alur belanja", "bi-signpost-split-fill"]];
+    modeMeta.forEach(([m, l, ic], i) => it.push({ id: `m-${m}`, group: "Mode", label: l, sub: mode === m ? "aktif" : undefined, icon: ic, hint: String(i + 1), run: () => switchMode(m) }));
+    it.push({ id: "a-tour", group: "Aksi", label: "Tur insight top 3", icon: "bi-play-circle", run: () => goTour(0) });
+    it.push({ id: "a-guide", group: "Aksi", label: guideOpen ? "Sembunyikan panduan" : "Tampilkan panduan", icon: "bi-lightbulb", hint: "G", run: () => setGuideOpen(!guideOpen) });
+    it.push({ id: "a-full", group: "Aksi", label: full ? "Keluar layar penuh" : "Layar penuh", icon: "bi-arrows-fullscreen", hint: "F", run: () => toggleFull(!full) });
+    it.push({ id: "a-help", group: "Aksi", label: "Bantuan & shortcut", icon: "bi-question-circle", hint: "?", run: () => setHelpOpen(true) });
+    Object.entries(PRESETS).forEach(([k, p]) => it.push({ id: `v-${k}`, group: "Aksi", label: `Zoom ke ${p.label}`, icon: "bi-zoom-in", run: () => { setTour(null); setView({ ...p.vb }); } }));
+    AISLES.forEach((a) => it.push({ id: `ai-${a.name}`, group: "Aisle", label: a.name, sub: `#${a.rank} · ${pct(a.combined.share)} crossing`, icon: "bi-bar-chart-steps",
+      run: () => { if (mode === "flow") switchMode("heat"); setSideTab("aisle"); setSideOpen(true); pick(a.name); focus(a.name); } }));
+    MAYORA_SHELVES.forEach((m) => { const sp = splitShelfName(m.name); it.push({ id: `my-${m.name}`, group: "Rak Mayora", label: sp.label, sub: `${m.category}${sp.id ? ` · #${sp.id}` : ""}`, icon: "bi-star-fill", color: MAYORA_RED, keywords: "mayora",
+      run: () => { if (mode === "flow") switchMode("heat"); openMayoraTab(); setMayoraSel(m.name); const b = mayoraFocusBox(m.name); if (b) setView(b); } }); });
+    const g = flow.geo ?? geoAll;
+    g?.shelves.forEach((sh, i) => it.push({ id: `fs-${i}`, group: "Rak · alur belanja", label: sh.n, sub: `${g.aisles[sh.a] ?? "—"} · #${sh.k}${sh.m ? " · Mayora" : ""}`, icon: "bi-signpost-split", color: sh.m ? MAYORA_RED : undefined, keywords: `${sh.k} ${sh.m ? "mayora " + sh.m : ""}`,
+      run: () => { switchMode("flow"); setSideOpen(true); pickShelf(i); } }));
+    return it;
+  })();
+
+  keyRef.current = (e: KeyboardEvent) => {
+    const tag = (e.target as HTMLElement)?.tagName;
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setSearchOpen((o) => !o); setHelpOpen(false); return; }
+    if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA" || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (searchOpen || helpOpen) { if (e.key === "Escape") { setSearchOpen(false); setHelpOpen(false); } return; }
+    const k = e.key;
+    if (k === "?" || (k === "/" && e.shiftKey)) { e.preventDefault(); setHelpOpen(true); }
+    else if (k === "/") { e.preventDefault(); setSearchOpen(true); }
+    else if (k >= "1" && k <= "4") switchMode(MODES[Number(k) - 1]);
+    else if (k === "g" || k === "G") setGuideOpen(!guideOpen);
+    else if (k === "f" || k === "F") toggleFull(!full);
+    else if (k === " ") {
+      e.preventDefault();
+      if (mode === "flow") { if (replay.st) replay.toggle(); else startReplay(); }
+      else if (mode === "people") people.setPlaying(!people.playing);
+      else if (mode === "heat") { if (hour == null) setHour(0); setPlaying((p) => !p); }
+    } else if (k === "Escape") {
+      if (mode === "flow" && replay.st) replay.stop();
+      else if (mode === "flow" && fTrail.length) pickShelf(null);
+      else if (mode === "people" && j) pickPerson(null);
+      else if (tour != null) goTour(null);
+      else if (mayoraSel) setMayoraSel(null);
+      else if (selected) setSelected(null);
+      else if (full) toggleFull(false);
+    }
+  };
   const highlight = tour != null ? (TOUR[tour].aisle ? [TOUR[tour].aisle!] : TOP3_NAMES) : null;
   const avg = hourlyAvgPerDay(period);
 
   return (
     <>
+      <QuickSearch open={searchOpen} onClose={() => setSearchOpen(false)} items={searchItems} />
+      <HelpModal open={helpOpen} onClose={() => setHelpOpen(false)} onMode={(i) => switchMode(MODES[i])} />
       <PageHeader title="Peta Aisle Interaktif" sub={ins.headline} crumb="Peta Aisle" />
       <div className="app-content">
         <div className="container-fluid">
@@ -644,20 +788,20 @@ function MapInner() {
           <div className="card mb-3 map-toolbar" ref={toolbarRef}>
             <div className="card-body py-2 d-flex flex-wrap align-items-center gap-2">
               <div className="btn-group seg-control mode-switch" role="group" aria-label="Mode peta">
-                <button className={`btn ${mode === "heat" ? "btn-secondary" : "btn-outline-secondary"}`}
-                  onClick={() => { setMode("heat"); people.setPlaying(false); }}>
+                <button className={`btn ${mode === "heat" ? "btn-secondary" : "btn-outline-secondary"}`} title="Aisle mana yang paling ramai? (1)"
+                  onClick={() => switchMode("heat")}>
                   <i className="bi bi-thermometer-half me-1" />Heatmap aisle
                 </button>
-                <button className={`btn ${mode === "people" ? "btn-secondary" : "btn-outline-secondary"}`}
-                  onClick={() => { setMode("people"); setTour(null); setHour(null); setPlaying(false); people.setPlaying(true); }}>
+                <button className={`btn ${mode === "people" ? "btn-secondary" : "btn-outline-secondary"}`} title="Bagaimana orang bergerak sepanjang hari? (2)"
+                  onClick={() => switchMode("people")}>
                   <i className="bi bi-people-fill me-1" />Pergerakan orang
                 </button>
-                <button className={`btn ${mode === "standing" ? "btn-secondary" : "btn-outline-secondary"}`}
-                  onClick={() => { setMode("standing"); setTour(null); setHour(null); setPlaying(false); people.setPlaying(false); }}>
+                <button className={`btn ${mode === "standing" ? "btn-secondary" : "btn-outline-secondary"}`} title="Di mana orang berhenti & mengambil produk? (3)"
+                  onClick={() => switchMode("standing")}>
                   <i className="bi bi-geo-alt-fill me-1" />Titik berdiri
                 </button>
-                <button className={`btn ${mode === "flow" ? "btn-secondary" : "btn-outline-secondary"}`}
-                  onClick={() => { setMode("flow"); setTour(null); setHour(null); setPlaying(false); people.setPlaying(false); setView({ ...PRESETS.supermarket.vb }); }}>
+                <button className={`btn ${mode === "flow" ? "btn-secondary" : "btn-outline-secondary"}`} title="Dari rak mana pembeli datang & ke mana sesudahnya? (4)"
+                  onClick={() => switchMode("flow")}>
                   <i className="bi bi-signpost-split-fill me-1" />Alur belanja <span className="badge-new">Baru</span>
                 </button>
               </div>
@@ -674,6 +818,12 @@ function MapInner() {
                 <LayerMenu layers={layers} setLayers={setLayers} />
               </div>
               <div className="ms-auto d-flex gap-1 order-last-md">
+                <button className="btn btn-sm btn-outline-secondary qs-trigger" onClick={() => setSearchOpen(true)} title="Cari aisle, rak, atau perintah (⌘K atau /)">
+                  <i className="bi bi-search" /> <span className="d-none d-lg-inline">Cari</span> <kbd className="d-none d-xl-inline">⌘K</kbd>
+                </button>
+                <button className="btn btn-sm btn-outline-secondary" onClick={() => setHelpOpen(true)} title="Cara pakai & shortcut (?)" aria-label="Bantuan">
+                  <i className="bi bi-question-lg" />
+                </button>
                 <button className={`btn btn-sm ${sideOpen ? "btn-secondary" : "btn-outline-secondary"}`} onClick={() => setSideOpen(!sideOpen)} title="Tampilkan/sembunyikan panel aisle">
                   <i className="bi bi-layout-sidebar-reverse" /> <span className="d-none d-lg-inline">Panel aisle</span>
                 </button>
@@ -919,6 +1069,10 @@ function MapInner() {
                         )}
                       </div>
                     )}
+                    {tour == null && (
+                      <CoachCard key={mode} modeLabel={guide.label} modeIcon={guide.icon} intro={guide.intro} steps={guide.steps}
+                        open={guideOpen} setOpen={setGuideOpen} onHelp={() => setHelpOpen(true)} />
+                    )}
                     {tour != null && (
                       <div className="tour-card">
                         <div className="d-flex justify-content-between align-items-center mb-1">
@@ -946,7 +1100,7 @@ function MapInner() {
                     )}
                   </FloorplanMap>
                   <div className="map-hints d-flex flex-wrap justify-content-between gap-2 px-2 pt-2 small text-body-secondary">
-                    <span><i className="bi bi-mouse" /> Scroll untuk zoom · seret untuk geser · klik aisle untuk detail</span>
+                    <span><i className="bi bi-mouse" /> Scroll untuk zoom · seret untuk geser · <kbd>⌘K</kbd> cari rak · <kbd>?</kbd> bantuan</span>
                     <span>Geometri aisle dari referensi rak AEON BSD; warna = share {PERIODS[period].label}</span>
                   </div>
                 </div>

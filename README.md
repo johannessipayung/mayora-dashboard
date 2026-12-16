@@ -85,5 +85,12 @@ Tiga mode di toolbar: **Heatmap aisle**, **Pergerakan orang**, **Titik berdiri**
   - Opsi "Utamakan perjalanan lengkap saat acak" (default aktif).
 - `camera_tracks` (kotak deteksi mentah per kamera) dan `camera_minutes` belum dipakai.
 
+### Panduan, cari cepat & shortcut
+
+- **Kartu Panduan** (pojok kanan bawah peta): 3–4 langkah per mode. Langkah tercentang otomatis saat dilakukan, dan tombol merah menjalankan langkahnya (mis. "Pilih rak teramai", "Putar replay"). Bisa dikecilkan (`G`); pilihan ini tersimpan di browser.
+- **Cari cepat** (`⌘K` / `Ctrl+K` / `/`): cari aisle, rak Mayora, rak mana pun di Alur belanja (nama, kategori, atau nomor rak), serta perintah (ganti mode, zoom area, layar penuh).
+- **Bantuan** (`?`): arti tiap mode dan daftar shortcut.
+- Shortcut: `1`–`4` ganti mode, `Spasi` putar/jeda, `Esc` batalkan pilihan, `F` layar penuh, `+`/`−` zoom, `0` reset zoom.
+
 ### Link tampilan
 - Mode, tanggal, tanggal banding, rak/kategori Mayora, warna rak, dan aisle terpilih disimpan di URL (`?mode=standing&date=2026-11-28&rak=…`).

@@ -1,4 +1,5 @@
 "use client";
+import { InfoTip } from "@/components/map/Guide";
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { TipRow } from "../Tooltip";
@@ -348,10 +349,24 @@ export function FlowToolbar({ date, setDate, f, setF, dir, setDir, mayoraOnly, s
           <button key={v} className={`btn btn-sm ${f.minDwell === v ? "btn-secondary" : "btn-outline-secondary"}`} onClick={() => setF({ ...f, minDwell: v })}>≥{v} dtk</button>
         ))}
       </div>
-      <div className="btn-group seg-control" role="group" aria-label="Arah alur">
-        {([["prev", "Datang dari"], ["both", "Dua arah"], ["next", "Lalu ke"]] as [FlowDir, string][]).map(([k, l]) => (
-          <button key={k} className={`btn btn-sm ${dir === k ? "btn-secondary" : "btn-outline-secondary"}`} onClick={() => setDir(k)}>{l}</button>
-        ))}
+      <div className="d-flex align-items-center gap-1">
+        <div className="btn-group seg-control flow-dir-seg" role="group" aria-label="Arah alur">
+          {([
+            ["prev", "Datang dari", "bi-arrow-left", "Tampilkan panah oranye: rak yang dikunjungi TEPAT SEBELUM rak terpilih"],
+            ["both", "Dua arah", "bi-arrow-left-right", "Tampilkan keduanya: rak sebelum (oranye) dan sesudah (biru)"],
+            ["next", "Lalu ke", "bi-arrow-right", "Tampilkan panah biru: rak yang dikunjungi TEPAT SESUDAH rak terpilih"],
+          ] as [FlowDir, string, string, string][]).map(([k, l, ic, t]) => (
+            <button key={k} className={`btn btn-sm ${dir === k ? "btn-secondary" : "btn-outline-secondary"} dir-${k}`} onClick={() => setDir(k)} title={t}>
+              <i className={`bi ${ic} me-1`} />{l}
+            </button>
+          ))}
+        </div>
+        <InfoTip side="bottom">
+          Berlaku setelah Anda <b>mengklik satu rak</b>.<br />
+          <span style={{ color: "var(--flow-prev)", fontWeight: 700 }}>← Datang dari</span>: rak tempat pembeli berada tepat sebelum ke rak ini.<br />
+          <span style={{ color: "var(--flow-next)", fontWeight: 700 }}>Lalu ke →</span>: rak yang mereka kunjungi tepat sesudahnya.<br />
+          Nomor #1 = paling sering, garis tebal = lebih banyak pembeli.
+        </InfoTip>
       </div>
       <div className="form-check form-switch mb-0">
         <input className="form-check-input" type="checkbox" id="flow-may" checked={mayoraOnly} onChange={(e) => setMayoraOnly(e.target.checked)} />
@@ -474,12 +489,12 @@ export function FlowPanel({ geo, stats, focus, sel, onSel, trail, onTrail, f, se
         <div className="flow-kpis">
           <div><div className="k">Singgah</div><div className="v">{fmt(focus.visitors)}</div><div className="s">{pct(share * 100, 1)} pembeli</div></div>
           <div><div className="k">Median singgah</div><div className="v">{fmtDur(focus.medDwell)}</div><div className="s">per orang</div></div>
-          <div><div className="k">Rak pertama</div><div className="v">{pct(focus.firstShare * 100, 0)}</div><div className="s">rak terakhir {pct(focus.lastShare * 100, 0)}</div></div>
+          <div><div className="k">Rak pertama <InfoTip side="bottom">Porsi pembeli yang rak ini jadi rak <b>pertama</b> yang tercatat dalam perjalanannya, dan porsi yang jadi rak <b>terakhir</b>.</InfoTip></div><div className="v">{pct(focus.firstShare * 100, 0)}</div><div className="s">rak terakhir {pct(focus.lastShare * 100, 0)}</div></div>
         </div>
         <div className="mt-2">
-          <div className="d-flex justify-content-between"><span className="fw-semibold">Posisi dalam perjalanan</span><span className="text-body-secondary">{posLabel}</span></div>
+          <div className="d-flex justify-content-between"><span className="fw-semibold">Posisi dalam perjalanan <InfoTip>Rata-rata urutan rak ini di perjalanan pembeli. Kiri = sering dikunjungi di awal, kanan = menjelang akhir. Karena banyak ID terpotong, “awal/akhir” = rak pertama/terakhir yang <b>tercatat</b>, bukan pintu sungguhan.</InfoTip></span><span className="text-body-secondary">{posLabel}</span></div>
           <div className="pos-track"><span style={{ left: `${focus.pos * 100}%` }} /></div>
-          <div className="d-flex justify-content-between text-body-secondary" style={{ fontSize: 10 }}><span>masuk</span><span>keluar</span></div>
+          <div className="d-flex justify-content-between text-body-secondary" style={{ fontSize: 10 }}><span>awal tercatat</span><span>akhir tercatat</span></div>
         </div>
         <button className="btn btn-sm btn-brand w-100 mt-2" onClick={onReplay} disabled={!focus.sample.length}>
           <i className="bi bi-play-circle me-1" />Putar perjalanan pembeli acak dari rak ini
