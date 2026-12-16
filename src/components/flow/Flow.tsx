@@ -445,6 +445,27 @@ function FlowList({ title, color, rows, geo, total, onPick, icon }: {
   );
 }
 
+function Pager({ page, pages, total, per, onPage }: { page: number; pages: number; total: number; per: number; onPage: (p: number) => void }) {
+  // 1 … 4 5 6 … 96
+  const nums: (number | "…")[] = [];
+  const add = (n: number) => { if (!nums.includes(n)) nums.push(n); };
+  add(0);
+  for (let i = Math.max(1, page - 1); i <= Math.min(pages - 2, page + 1); i++) { if (i > (nums[nums.length - 1] as number) + 1) nums.push("…"); add(i); }
+  if (pages > 1) { if (pages - 1 > (nums[nums.length - 1] as number) + 1) nums.push("…"); add(pages - 1); }
+  return (
+    <nav className="pager" aria-label="Halaman daftar rak">
+      <span className="pager-info">{page * per + 1}–{Math.min(total, (page + 1) * per)} <span>dari {fmt(total)} rak</span></span>
+      <div className="pager-btns">
+        <button onClick={() => onPage(page - 1)} disabled={page === 0} aria-label="Halaman sebelumnya"><i className="bi bi-chevron-left" /></button>
+        {nums.map((n, i) => n === "…" ? <span key={`e${i}`} className="pager-gap">…</span> : (
+          <button key={n} className={n === page ? "on" : ""} onClick={() => onPage(n)} aria-current={n === page ? "page" : undefined}>{n + 1}</button>
+        ))}
+        <button onClick={() => onPage(page + 1)} disabled={page >= pages - 1} aria-label="Halaman berikutnya"><i className="bi bi-chevron-right" /></button>
+      </div>
+    </nav>
+  );
+}
+
 export function FlowPanel({ geo, stats, focus, sel, onSel, trail, onTrail, f, setF, onReplay, mayoraOnly, date }: {
   geo: FlowGeo | null; stats: FlowStats | null; focus: ShelfFocus | null; sel: number | null;
   onSel: (s: number | null) => void; trail: number[]; onTrail: (i: number) => void;
@@ -456,13 +477,19 @@ export function FlowPanel({ geo, stats, focus, sel, onSel, trail, onTrail, f, se
     const qq = q.toLowerCase();
     return geo.shelves.map((sh, s) => ({ s, c: stats.visits[s], sh }))
       .filter((x) => x.c > 0 && (!mayoraOnly || x.sh.m) && (!qq || x.sh.n.toLowerCase().includes(qq) || (geo.aisles[x.sh.a] ?? "").toLowerCase().includes(qq)))
-      .sort((a, b) => b.c - a.c).slice(0, 40);
+      .sort((a, b) => b.c - a.c);
   }, [geo, stats, q, mayoraOnly]);
+  const PER = 10;
+  const [page, setPage] = useState(0);
+  useEffect(() => { setPage(0); }, [q, mayoraOnly, date]);
+  const pages = Math.max(1, Math.ceil(top.length / PER));
+  const pg = Math.min(page, pages - 1);
   if (!geo || !stats) return <div className="card h-100"><div className="card-body small text-body-secondary">Memuat alur belanja…</div></div>;
   const dateLabel = FLOW_DATES.find((d) => d.date === date)?.label;
 
   if (sel == null || !focus) {
-    const max = Math.max(1, ...top.map((t) => t.c));
+    const max = Math.max(1, top[0]?.c ?? 1); // skala batang sama di semua halaman
+    const rows = top.slice(pg * PER, pg * PER + PER);
     return (
       <div className="card h-100">
         <div className="card-header">
@@ -471,9 +498,11 @@ export function FlowPanel({ geo, stats, focus, sel, onSel, trail, onTrail, f, se
           <input className="form-control form-control-sm mt-2" placeholder="Cari rak atau lorong, mis. biscuit…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Cari rak" />
         </div>
         <ul className="list-group list-group-flush aisle-list mayora-list">
-          {top.map(({ s, c, sh }) => (
+          {!rows.length && <li className="list-group-item text-body-secondary small">Tidak ada rak yang cocok{q ? ` dengan “${q}”` : ""}.</li>}
+          {rows.map(({ s, c, sh }, i) => (
             <li key={s} className="list-group-item" onClick={() => onSel(s)}>
               <div className="d-flex align-items-baseline gap-2">
+                <span className="pg-rank">{pg * PER + i + 1}</span>
                 <span className="flex-grow-1 text-truncate" title={sh.n}>{sh.m && <span className="legend-dot" style={{ background: MAYORA_RED }} />}{sh.n} <span className="text-body-secondary small">#{sh.k}</span></span>
                 <span className="fw-semibold">{fmt(c)}</span>
               </div>
@@ -482,6 +511,7 @@ export function FlowPanel({ geo, stats, focus, sel, onSel, trail, onTrail, f, se
             </li>
           ))}
         </ul>
+        {top.length > PER && <Pager page={pg} pages={pages} total={top.length} per={PER} onPage={setPage} />}
         <div className="card-footer small text-body-secondary">
           Garis bergerak di peta = 30 perpindahan rak→rak terbanyak. Sumber: core_shopper_paths, kunjungan rak ≥{f.minDwell} dtk.
         </div>
