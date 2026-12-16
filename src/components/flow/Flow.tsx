@@ -311,69 +311,94 @@ export function FlowToolbar({ date, setDate, f, setF, dir, setDir, mayoraOnly, s
   dir: FlowDir; setDir: (d: FlowDir) => void; mayoraOnly: boolean; setMayoraOnly: (b: boolean) => void; persons: number | null; loading: boolean;
 }) {
   const hours = Array.from({ length: 14 }, (_, i) => 8 + i);
+  const allAges = f.ages.length === AGE_LABEL.length;
   return (
-    <div className="d-flex align-items-center gap-2 w-100 pt-2 mt-1 border-top flex-wrap flow-toolbar">
-      <div className="btn-group seg-control" role="group" aria-label="Tanggal">
-        {FLOW_DATES.map((d) => (
-          <button key={d.date} className={`btn btn-sm ${date === d.date ? "btn-secondary" : "btn-outline-secondary"}`} onClick={() => setDate(d.date)}>{d.label}</button>
-        ))}
-      </div>
-      <div className="btn-group seg-control" role="group" aria-label="Gender">
-        {([["all", "Semua"], ["f", "Perempuan"], ["m", "Laki-laki"]] as [FlowFilter["gender"], string][]).map(([k, l]) => (
-          <button key={k} className={`btn btn-sm ${f.gender === k ? "btn-secondary" : "btn-outline-secondary"}`} onClick={() => setF({ ...f, gender: k })}>{l}</button>
-        ))}
-      </div>
-      <div className="d-flex gap-1" role="group" aria-label="Usia">
-        {AGE_LABEL.map((l, a) => {
-          const on = f.ages.includes(a);
-          return (
-            <button key={a} className={`btn btn-sm cat-chip ${on ? "on" : ""}`}
-              onClick={() => { const ages = on ? f.ages.filter((x) => x !== a) : [...f.ages, a]; if (ages.length) setF({ ...f, ages }); }}>{l}</button>
-          );
-        })}
-      </div>
-      <div className="d-flex align-items-center gap-1 small">
-        <i className="bi bi-clock" />
-        <select className="form-select form-select-sm" style={{ width: "auto" }} value={f.h0} aria-label="Dari jam"
-          onChange={(e) => { const h0 = Number(e.target.value); setF({ ...f, h0, h1: Math.max(h0, f.h1) }); }}>
-          {hours.map((h) => <option key={h} value={h}>{String(h).padStart(2, "0")}:00</option>)}
-        </select>
-        –
-        <select className="form-select form-select-sm" style={{ width: "auto" }} value={f.h1} aria-label="Sampai jam"
-          onChange={(e) => { const h1 = Number(e.target.value); setF({ ...f, h1, h0: Math.min(h1, f.h0) }); }}>
-          {hours.map((h) => <option key={h} value={h}>{String(h + 1).padStart(2, "0")}:00</option>)}
-        </select>
-      </div>
-      <div className="btn-group seg-control" role="group" aria-label="Minimal singgah" title="Hanya hitung kunjungan rak minimal sekian detik">
-        {[3, 10, 30].map((v) => (
-          <button key={v} className={`btn btn-sm ${f.minDwell === v ? "btn-secondary" : "btn-outline-secondary"}`} onClick={() => setF({ ...f, minDwell: v })}>≥{v} dtk</button>
-        ))}
-      </div>
-      <div className="d-flex align-items-center gap-1">
-        <div className="btn-group seg-control flow-dir-seg" role="group" aria-label="Arah alur">
-          {([
-            ["prev", "Datang dari", "bi-arrow-left", "Tampilkan panah oranye: rak yang dikunjungi TEPAT SEBELUM rak terpilih"],
-            ["both", "Dua arah", "bi-arrow-left-right", "Tampilkan keduanya: rak sebelum (oranye) dan sesudah (biru)"],
-            ["next", "Lalu ke", "bi-arrow-right", "Tampilkan panah biru: rak yang dikunjungi TEPAT SESUDAH rak terpilih"],
-          ] as [FlowDir, string, string, string][]).map(([k, l, ic, t]) => (
-            <button key={k} className={`btn btn-sm ${dir === k ? "btn-secondary" : "btn-outline-secondary"} dir-${k}`} onClick={() => setDir(k)} title={t}>
-              <i className={`bi ${ic} me-1`} />{l}
-            </button>
+    <>
+      <div className="tb-row">
+      <div className="tb-field">
+        <span className="tb-label">Tanggal</span>
+        <div className="tb-seg" role="group" aria-label="Tanggal">
+          {FLOW_DATES.map((d) => (
+            <button key={d.date} className={date === d.date ? "on" : ""} onClick={() => setDate(d.date)}>{d.label}</button>
           ))}
         </div>
-        <InfoTip side="bottom">
+      </div>
+      <div className="tb-field">
+        <span className="tb-label">Gender</span>
+        <div className="tb-seg" role="group" aria-label="Gender">
+          {([["all", "Semua"], ["f", "Perempuan"], ["m", "Laki-laki"]] as [FlowFilter["gender"], string][]).map(([k, l]) => (
+            <button key={k} className={f.gender === k ? "on" : ""} onClick={() => setF({ ...f, gender: k })}>{l}</button>
+          ))}
+        </div>
+      </div>
+      <div className="tb-field">
+        <span className="tb-label">Usia {allAges ? <span className="tb-label-note">semua</span> : <button className="tb-reset" onClick={() => setF({ ...f, ages: [0, 1, 2, 3] })}>reset</button>}</span>
+        <div className="tb-seg multi" role="group" aria-label="Usia (bisa pilih beberapa)">
+          {AGE_LABEL.map((l, a) => {
+            const on = f.ages.includes(a);
+            return (
+              <button key={a} className={on ? "on" : ""} aria-pressed={on} title={on && f.ages.length === 1 ? "Minimal satu kelompok usia" : `Klik untuk ${on ? "sembunyikan" : "tampilkan"} ${l}`}
+                onClick={() => { const ages = on ? f.ages.filter((x) => x !== a) : [...f.ages, a]; if (ages.length) setF({ ...f, ages }); }}>
+                {l}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <div className="tb-field">
+        <span className="tb-label">Jam</span>
+        <div className="tb-range-sel">
+          <select className="tb-select" value={f.h0} aria-label="Dari jam"
+            onChange={(e) => { const h0 = Number(e.target.value); setF({ ...f, h0, h1: Math.max(h0, f.h1) }); }}>
+            {hours.map((h) => <option key={h} value={h}>{String(h).padStart(2, "0")}:00</option>)}
+          </select>
+          <span className="to">–</span>
+          <select className="tb-select" value={f.h1} aria-label="Sampai jam"
+            onChange={(e) => { const h1 = Number(e.target.value); setF({ ...f, h1, h0: Math.min(h1, f.h0) }); }}>
+            {hours.map((h) => <option key={h} value={h}>{String(h + 1).padStart(2, "0")}:00</option>)}
+          </select>
+        </div>
+      </div>
+      </div>
+      <div className="tb-row">
+      <div className="tb-field">
+        <span className="tb-label">Singgah min. <InfoTip side="bottom">Hanya hitung kunjungan rak yang lamanya minimal sekian detik. Makin tinggi, makin hanya pembeli yang benar-benar berhenti.</InfoTip></span>
+        <div className="tb-seg" role="group" aria-label="Minimal singgah">
+          {[3, 10, 30].map((v) => (
+            <button key={v} className={f.minDwell === v ? "on" : ""} onClick={() => setF({ ...f, minDwell: v })}>{v} dtk</button>
+          ))}
+        </div>
+      </div>
+      <div className="tb-field">
+        <span className="tb-label">Arah alur <InfoTip side="bottom">
           Berlaku setelah Anda <b>mengklik satu rak</b>.<br />
           <span style={{ color: "var(--flow-prev)", fontWeight: 700 }}>← Datang dari</span>: rak tempat pembeli berada tepat sebelum ke rak ini.<br />
           <span style={{ color: "var(--flow-next)", fontWeight: 700 }}>Lalu ke →</span>: rak yang mereka kunjungi tepat sesudahnya.<br />
           Nomor #1 = paling sering, garis tebal = lebih banyak pembeli.
-        </InfoTip>
+        </InfoTip></span>
+        <div className="tb-seg flow-dir-seg" role="group" aria-label="Arah alur">
+          {([
+            ["prev", "Datang dari", "bi-arrow-left", "Panah oranye: rak yang dikunjungi TEPAT SEBELUM rak terpilih"],
+            ["both", "Dua arah", "bi-arrow-left-right", "Keduanya: rak sebelum (oranye) dan sesudah (biru)"],
+            ["next", "Lalu ke", "bi-arrow-right", "Panah biru: rak yang dikunjungi TEPAT SESUDAH rak terpilih"],
+          ] as [FlowDir, string, string, string][]).map(([k, l, ic, t]) => (
+            <button key={k} className={`${dir === k ? "on" : ""} dir-${k}`} onClick={() => setDir(k)} title={t}>
+              <i className={`bi ${ic}`} />{l}
+            </button>
+          ))}
+        </div>
       </div>
-      <div className="form-check form-switch mb-0">
-        <input className="form-check-input" type="checkbox" id="flow-may" checked={mayoraOnly} onChange={(e) => setMayoraOnly(e.target.checked)} />
-        <label className="form-check-label small" htmlFor="flow-may"><span className="legend-dot" style={{ background: MAYORA_RED }} />Fokus Mayora</label>
+      <div className="tb-field">
+        <span className="tb-label">Sorotan</span>
+        <button className={`tb-chip mayora ${mayoraOnly ? "on" : ""}`} aria-pressed={mayoraOnly} onClick={() => setMayoraOnly(!mayoraOnly)}>
+          <span className="legend-dot" style={{ background: MAYORA_RED }} />Fokus Mayora
+        </button>
       </div>
-      <span className="ms-auto small text-body-secondary text-nowrap">{loading ? "Memuat…" : persons != null ? `${fmt(persons)} pembeli cocok` : ""}</span>
-    </div>
+      <div className="tb-count" aria-live="polite">
+        {loading ? <><span className="spinner-border spinner-border-sm" />Memuat…</> : persons != null ? <><i className="bi bi-people" /><b>{fmt(persons)}</b> pembeli cocok</> : null}
+      </div>
+      </div>
+    </>
   );
 }
 

@@ -785,120 +785,139 @@ function MapInner() {
           <div ref={stageRef} className={`map-stage ${full ? "map-full" : ""} ${!sideOpen ? "side-closed" : ""}`}
             style={{ ["--tb-h" as string]: `${tbH}px` } as React.CSSProperties}>
           {/* Toolbar */}
-          <div className="card mb-3 map-toolbar" ref={toolbarRef}>
-            <div className="card-body py-2 d-flex flex-wrap align-items-center gap-2">
-              <div className="btn-group seg-control mode-switch" role="group" aria-label="Mode peta">
-                <button className={`btn ${mode === "heat" ? "btn-secondary" : "btn-outline-secondary"}`} title="Aisle mana yang paling ramai? (1)"
-                  onClick={() => switchMode("heat")}>
-                  <i className="bi bi-thermometer-half me-1" />Heatmap aisle
-                </button>
-                <button className={`btn ${mode === "people" ? "btn-secondary" : "btn-outline-secondary"}`} title="Bagaimana orang bergerak sepanjang hari? (2)"
-                  onClick={() => switchMode("people")}>
-                  <i className="bi bi-people-fill me-1" />Pergerakan orang
-                </button>
-                <button className={`btn ${mode === "standing" ? "btn-secondary" : "btn-outline-secondary"}`} title="Di mana orang berhenti & mengambil produk? (3)"
-                  onClick={() => switchMode("standing")}>
-                  <i className="bi bi-geo-alt-fill me-1" />Titik berdiri
-                </button>
-                <button className={`btn ${mode === "flow" ? "btn-secondary" : "btn-outline-secondary"}`} title="Dari rak mana pembeli datang & ke mana sesudahnya? (4)"
-                  onClick={() => switchMode("flow")}>
-                  <i className="bi bi-signpost-split-fill me-1" />Alur belanja <span className="badge-new">Baru</span>
-                </button>
-              </div>
-              <div className="vr d-none d-md-block" />
-              <div className="btn-group seg-control" role="group" aria-label="Preset tampilan">
-                {Object.entries(PRESETS).map(([k, p]) => (
-                  <button key={k} className="btn btn-outline-secondary" onClick={() => { setTour(null); setView({ ...p.vb }); }}>{p.label}</button>
+          <div className="card mb-3 map-toolbar tb" ref={toolbarRef}>
+            <div className="tb-top">
+              <div className="tb-tabs" role="tablist" aria-label="Mode peta">
+                {([
+                  ["heat", "Heatmap aisle", "bi-thermometer-half", "Aisle mana yang paling ramai?"],
+                  ["people", "Pergerakan orang", "bi-people-fill", "Bagaimana orang bergerak sepanjang hari?"],
+                  ["standing", "Titik berdiri", "bi-geo-alt-fill", "Di mana orang berhenti & mengambil produk?"],
+                  ["flow", "Alur belanja", "bi-signpost-split-fill", "Dari rak mana pembeli datang & ke mana sesudahnya?"],
+                ] as const).map(([m, l, ic, t], i) => (
+                  <button key={m} role="tab" aria-selected={mode === m} className={`tb-tab ${mode === m ? "on" : ""}`} onClick={() => switchMode(m)} title={`${t} (${i + 1})`}>
+                    <span className="ic"><i className={`bi ${ic}`} /></span>
+                    <span className="lb">{l}</span>
+                    {m === "flow" && <span className="tb-new">Baru</span>}
+                  </button>
                 ))}
               </div>
-              <button className={`btn btn-sm ${tour != null ? "btn-outline-secondary" : "btn-brand"}`} onClick={() => goTour(tour == null ? 0 : null)}>
-                <i className={`bi ${tour != null ? "bi-stop-fill" : "bi-play-circle"}`} /> {tour != null ? "Akhiri tur" : "Tur insight top 3"}
-              </button>
-              <div className="dropdown">
+              <div className="tb-actions">
+                <button className="tb-search" onClick={() => setSearchOpen(true)} title="Cari aisle, rak, atau perintah (⌘K atau /)">
+                  <i className="bi bi-search" /><span className="ph">Cari rak atau aisle…</span><kbd>⌘K</kbd>
+                </button>
+                <MenuButton icon="bi-aspect-ratio" label="Area" title="Zoom ke area">
+                  {(close) => Object.entries(PRESETS).map(([k, p]) => (
+                    <button key={k} className="tb-menu-item" onClick={() => { setTour(null); setView({ ...p.vb }); close(); }}>
+                      <i className="bi bi-zoom-in" />{p.label}
+                    </button>
+                  ))}
+                </MenuButton>
                 <LayerMenu layers={layers} setLayers={setLayers} />
-              </div>
-              <div className="ms-auto d-flex gap-1 order-last-md">
-                <button className="btn btn-sm btn-outline-secondary qs-trigger" onClick={() => setSearchOpen(true)} title="Cari aisle, rak, atau perintah (⌘K atau /)">
-                  <i className="bi bi-search" /> <span className="d-none d-lg-inline">Cari</span> <kbd className="d-none d-xl-inline">⌘K</kbd>
+                <span className="tb-sep" />
+                <button className="tb-icon" onClick={() => setHelpOpen(true)} title="Cara pakai & shortcut (?)" aria-label="Bantuan"><i className="bi bi-question-lg" /></button>
+                <button className={`tb-icon ${sideOpen ? "on" : ""}`} onClick={() => setSideOpen(!sideOpen)} title={sideOpen ? "Sembunyikan panel" : "Tampilkan panel"} aria-pressed={sideOpen} aria-label="Panel samping">
+                  <i className="bi bi-layout-sidebar-reverse" />
                 </button>
-                <button className="btn btn-sm btn-outline-secondary" onClick={() => setHelpOpen(true)} title="Cara pakai & shortcut (?)" aria-label="Bantuan">
-                  <i className="bi bi-question-lg" />
-                </button>
-                <button className={`btn btn-sm ${sideOpen ? "btn-secondary" : "btn-outline-secondary"}`} onClick={() => setSideOpen(!sideOpen)} title="Tampilkan/sembunyikan panel aisle">
-                  <i className="bi bi-layout-sidebar-reverse" /> <span className="d-none d-lg-inline">Panel aisle</span>
-                </button>
-                <button className={`btn btn-sm ${full ? "btn-brand" : "btn-outline-secondary"}`} onClick={() => toggleFull(!full)} title={full ? "Keluar layar penuh (Esc)" : "Layar penuh (F)"}>
-                  <i className={`bi ${full ? "bi-fullscreen-exit" : "bi-arrows-fullscreen"}`} /> <span className="d-none d-lg-inline">{full ? "Keluar" : "Layar penuh"}</span>
+                <button className={`tb-icon ${full ? "on" : ""}`} onClick={() => toggleFull(!full)} title={full ? "Keluar layar penuh (Esc)" : "Layar penuh (F)"} aria-label="Layar penuh">
+                  <i className={`bi ${full ? "bi-fullscreen-exit" : "bi-arrows-fullscreen"}`} />
                 </button>
               </div>
-              {mode !== "people" && mode !== "flow" && <div className="vr d-none d-md-block" />}
+            </div>
+            <div className="tb-ctx">
               {mode === "flow" ? (
                 <FlowToolbar date={fDate} setDate={setFDate} f={fFilter} setF={setFFilter} dir={fDir} setDir={setFDir}
                   mayoraOnly={fMayora} setMayoraOnly={setFMayora} persons={fStats?.persons ?? null} loading={flow.loading} />
               ) : mode === "standing" ? (
-                <div className="d-flex align-items-center gap-2 w-100 pt-2 mt-1 border-top flex-wrap">
-                  <div className="d-flex gap-1 flex-wrap" role="group" aria-label="Tanggal">
-                    {(sMeta?.dates ?? []).map((d) => {
-                      const dd = new Date(d.date + "T00:00:00");
-                      const wk = dd.getDay() === 0 || dd.getDay() >= 5;
-                      return (
-                        <button key={d.date} className={`btn btn-sm date-chip ${sDate === d.date ? "on" : ""}`} onClick={() => setSDate(d.date)}
-                          title={`${d.day}, ${d.date} · ${fmt(d.dots)} titik`}>
-                          <span className="dow" style={{ color: wk ? "var(--series-weekend)" : "var(--series-weekday)" }}>{d.day.slice(0, 3)}</span>
-                          <span className="dnum">{dd.getDate()}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <div className="vr d-none d-md-block" />
-                  {([1, 2] as const).map((a) => (
-                    <div className="form-check form-switch mb-0" key={a}>
-                      <input className="form-check-input" type="checkbox" id={`st${a}`} checked={a === 1 ? sStop : sTake}
-                        onChange={(e) => (a === 1 ? setSStop : setSTake)(e.target.checked)} />
-                      <label className="form-check-label small" htmlFor={`st${a}`}>
-                        <span className="legend-dot" style={{ background: STAND_COLOR[a] }} />{STAND_LABEL[a]}
-                      </label>
+                <>
+                  <div className="tb-field grow">
+                    <span className="tb-label">Tanggal</span>
+                    <div className="tb-dates" role="group" aria-label="Tanggal">
+                      {(sMeta?.dates ?? []).map((d) => {
+                        const dd = new Date(d.date + "T00:00:00");
+                        const wk = dd.getDay() === 0 || dd.getDay() >= 5;
+                        return (
+                          <button key={d.date} className={`tb-date ${sDate === d.date ? "on" : ""} ${wk ? "wk" : ""}`} onClick={() => setSDate(d.date)}
+                            title={`${d.day}, ${d.date} · ${fmt(d.dots)} titik`}>
+                            <span className="dow">{d.day.slice(0, 3)}</span>
+                            <span className="dnum">{dd.getDate()}</span>
+                          </button>
+                        );
+                      })}
                     </div>
-                  ))}
-                  <select className="form-select form-select-sm" style={{ width: "auto" }} value={sHour ?? ""} aria-label="Jam"
-                    onChange={(e) => setSHour(e.target.value === "" ? null : Number(e.target.value))}>
-                    <option value="">Semua jam (08–22)</option>
-                    {HOURS.map((h, i) => <option key={h} value={8 + i}>{h}</option>)}
-                  </select>
-                </div>
+                  </div>
+                  <div className="tb-field">
+                    <span className="tb-label">Tampilkan</span>
+                    <div className="d-flex gap-1">
+                      {([1, 2] as const).map((a) => {
+                        const on = a === 1 ? sStop : sTake;
+                        return (
+                          <button key={a} className={`tb-chip ${on ? "on" : ""}`} aria-pressed={on} onClick={() => (a === 1 ? setSStop : setSTake)(!on)}>
+                            <span className="legend-dot" style={{ background: STAND_COLOR[a] }} />{STAND_LABEL[a]}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <div className="tb-field">
+                    <span className="tb-label">Jam</span>
+                    <select className="tb-select" value={sHour ?? ""} aria-label="Jam"
+                      onChange={(e) => setSHour(e.target.value === "" ? null : Number(e.target.value))}>
+                      <option value="">Semua jam</option>
+                      {HOURS.map((h, i) => <option key={h} value={8 + i}>{h}</option>)}
+                    </select>
+                  </div>
+                </>
               ) : mode === "people" ? (
-                <div className="d-flex align-items-center gap-2 w-100 pt-2 mt-1 border-top">
-                  <button className="btn btn-sm btn-brand" onClick={() => people.setPlaying(!people.playing)} title={people.playing ? "Jeda" : "Putar"}>
-                    <i className={`bi ${people.playing ? "bi-pause-fill" : "bi-play-fill"}`} />
-                  </button>
-                  <input type="range" className="form-range flex-grow-1" style={{ minWidth: 140 }} min={DAY_START} max={DAY_END - 10} step={10}
-                    value={Math.floor(people.time)} onChange={(e) => { people.setPlaying(false); people.setTime(Number(e.target.value)); }} aria-label="Waktu" />
-                  <span className="small fw-semibold text-nowrap" style={{ fontVariantNumeric: "tabular-nums" }}>{fmtClock(people.time)}</span>
-                  <div className="btn-group seg-control" role="group" aria-label="Kecepatan">
-                    {[5, 10, 30, 60].map((s) => (
-                      <button key={s} className={`btn ${people.speed === s ? "btn-secondary" : "btn-outline-secondary"}`} onClick={() => people.setSpeed(s)}>{s}×</button>
-                    ))}
+                <>
+                  <div className="tb-field grow">
+                    <span className="tb-label">Waktu · Senin 16 Nov</span>
+                    <div className="tb-player">
+                      <button className="tb-play" onClick={() => people.setPlaying(!people.playing)} title={people.playing ? "Jeda (Spasi)" : "Putar (Spasi)"} aria-label={people.playing ? "Jeda" : "Putar"}>
+                        <i className={`bi ${people.playing ? "bi-pause-fill" : "bi-play-fill"}`} />
+                      </button>
+                      <input type="range" className="form-range tb-range" min={DAY_START} max={DAY_END - 10} step={10}
+                        value={Math.floor(people.time)} onChange={(e) => { people.setPlaying(false); people.setTime(Number(e.target.value)); }} aria-label="Waktu" />
+                      <span className="tb-clock">{fmtClock(people.time)}</span>
+                    </div>
                   </div>
-                  <div className="form-check form-switch mb-0">
-                    <input className="form-check-input" type="checkbox" id="trail" checked={trail} onChange={(e) => setTrail(e.target.checked)} />
-                    <label className="form-check-label small" htmlFor="trail">Jejak 1 menit</label>
+                  <div className="tb-field">
+                    <span className="tb-label">Kecepatan</span>
+                    <div className="tb-seg" role="group" aria-label="Kecepatan">
+                      {[5, 10, 30, 60].map((s) => (
+                        <button key={s} className={people.speed === s ? "on" : ""} onClick={() => people.setSpeed(s)}>{s}×</button>
+                      ))}
+                    </div>
                   </div>
-                </div>
+                  <div className="tb-field">
+                    <span className="tb-label">Jejak</span>
+                    <button className={`tb-chip ${trail ? "on" : ""}`} aria-pressed={trail} onClick={() => setTrail(!trail)}>
+                      <i className="bi bi-bezier2" />1 menit terakhir
+                    </button>
+                  </div>
+                </>
               ) : (
-              <div className="d-flex align-items-center gap-2 flex-grow-1" style={{ minWidth: 260 }}>
-                <button className="btn btn-sm btn-outline-success" onClick={() => { if (hour == null) setHour(0); setPlaying(!playing); }}
-                  title="Putar traffic per jam di pintu masuk">
-                  <i className={`bi ${playing ? "bi-pause-fill" : "bi-play-fill"}`} />
-                </button>
-                <input type="range" className="form-range flex-grow-1" min={0} max={HOURS.length - 1} value={hour ?? 12}
-                  onChange={(e) => { setPlaying(false); setHour(Number(e.target.value)); }} aria-label="Jam" />
-                <span className="small fw-semibold text-nowrap" style={{ minWidth: 92 }}>
-                  {hour != null ? `${HOURS[hour]} · ${fmt(Math.round(avg[hour]))}` : "Jam: —"}
-                </span>
-                {hour != null && (
-                  <button className="btn btn-sm btn-link text-body-secondary p-0" onClick={() => { setHour(null); setPlaying(false); }} aria-label="Matikan mode jam"><i className="bi bi-x-circle" /></button>
-                )}
-              </div>
+                <>
+                  <div className="tb-field grow">
+                    <span className="tb-label">Traffic pintu masuk per jam · {PERIODS[period].label}</span>
+                    <div className="tb-player">
+                      <button className="tb-play" onClick={() => { if (hour == null) setHour(0); setPlaying(!playing); }} title="Putar traffic per jam (Spasi)" aria-label={playing ? "Jeda" : "Putar"}>
+                        <i className={`bi ${playing ? "bi-pause-fill" : "bi-play-fill"}`} />
+                      </button>
+                      <input type="range" className="form-range tb-range" min={0} max={HOURS.length - 1} value={hour ?? 12}
+                        onChange={(e) => { setPlaying(false); setHour(Number(e.target.value)); }} aria-label="Jam" />
+                      <span className="tb-clock">{hour != null ? <>{HOURS[hour]} <small>· {fmt(Math.round(avg[hour]))}/hari</small></> : <small>Semua jam</small>}</span>
+                      {hour != null && (
+                        <button className="tb-icon sm" onClick={() => { setHour(null); setPlaying(false); }} title="Kembali ke semua jam" aria-label="Matikan mode jam"><i className="bi bi-x-lg" /></button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="tb-field">
+                    <span className="tb-label">Ringkasan</span>
+                    <button className={`tb-cta ${tour != null ? "on" : ""}`} onClick={() => goTour(tour == null ? 0 : null)}>
+                      <i className={`bi ${tour != null ? "bi-stop-fill" : "bi-stars"}`} />{tour != null ? "Akhiri tur" : "Tur insight top 3"}
+                    </button>
+                  </div>
+                </>
               )}
             </div>
           </div>
@@ -1161,6 +1180,24 @@ function MapInner() {
   );
 }
 
+function MenuButton({ icon, label, title, children }: { icon: string; label: string; title?: string; children: (close: () => void) => React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const close = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, []);
+  return (
+    <div ref={ref} className="position-relative">
+      <button className={`tb-btn ${open ? "on" : ""}`} onClick={() => setOpen(!open)} aria-expanded={open} title={title}>
+        <i className={`bi ${icon}`} /><span className="lb">{label}</span><i className="bi bi-chevron-down caret" />
+      </button>
+      {open && <div className="tb-menu">{children(() => setOpen(false))}</div>}
+    </div>
+  );
+}
+
 function LayerMenu({ layers, setLayers }: { layers: Layers; setLayers: React.Dispatch<React.SetStateAction<Layers>> }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -1171,11 +1208,11 @@ function LayerMenu({ layers, setLayers }: { layers: Layers; setLayers: React.Dis
   }, []);
   return (
     <div ref={ref} className="position-relative">
-      <button className="btn btn-sm btn-outline-secondary" onClick={() => setOpen(!open)} aria-expanded={open}>
-        <i className="bi bi-layers" /> Layer
+      <button className={`tb-btn ${open ? "on" : ""}`} onClick={() => setOpen(!open)} aria-expanded={open} title="Atur layer peta">
+        <i className="bi bi-layers" /><span className="lb">Layer</span><i className="bi bi-chevron-down caret" />
       </button>
       {open && (
-        <div className="dropdown-menu show p-2 layer-toggle shadow" style={{ minWidth: 220 }}>
+        <div className="tb-menu layer-toggle">
           {LAYER_LABELS.map((l) => (
             <div className="form-check form-switch" key={l.key}>
               <input className="form-check-input" type="checkbox" id={`layer-${l.key}`} checked={layers[l.key]}
