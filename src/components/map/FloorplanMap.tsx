@@ -443,9 +443,9 @@ export default function FloorplanMap({
                       </div>
                       <div className="text-body-secondary mb-1" style={{ fontSize: 11 }}>Rak #{id} · kategori Mayora: {s.category}</div>
                       <TipRow k="Pengunjung lewat" v={fmt(st.lewat)} />
-                      <TipRow k="Berhenti" v={`${fmt(st.berhenti)}${st.lewat ? ` (${pct((st.berhenti / st.lewat) * 100, 0)})` : ""}`} />
-                      <TipRow k="Ambil produk" v={fmt(st.ambil)} />
-                      {st.durasi != null && <TipRow k="Median lama berhenti" v={`${st.durasi.toLocaleString("id-ID")} dtk`} />}
+                      <TipRow k="Browsing" color="#f47230" v={`${fmt(st.browsing)}${st.lewat ? ` (${pct((st.browsing / st.lewat) * 100, 0)})` : ""}`} />
+                      <TipRow k="Glance" color="#2a78d6" v={`${fmt(st.glance)}${st.lewat ? ` (${pct((st.glance / st.lewat) * 100, 0)})` : ""}`} />
+                      {st.durasi != null && <TipRow k="Median lama browsing" v={`${st.durasi.toLocaleString("id-ID")} dtk`} />}
                       {mayoraExtra?.(s.name)}
                       <div className="text-body-secondary mt-1" style={{ fontSize: 11 }}>
                         {new Date(mayoraDate + "T00:00:00").toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "short" })} · ID pengunjung unik
@@ -521,7 +521,7 @@ export default function FloorplanMap({
               <span key={l}><span style={{ display: "inline-block", width: 10, height: 10, borderRadius: 5, background: ACTION_COLOR[i], marginRight: 4, verticalAlign: -1 }} />{l}</span>
             ))}
           </div>
-          <div className="mt-1" style={{ fontSize: 11 }}>Berhenti = ≥20 dtk di depan rak · Ambil = model deteksi ambil produk ≥40 dtk</div>
+          <div className="mt-1" style={{ fontSize: 11 }}>Glance = melirik rak sambil jalan · Browsing = berhenti & melihat-lihat rak</div>
           {onPersonPick && <div className="mt-1 fw-semibold" style={{ fontSize: 11 }}><i className="bi bi-hand-index me-1" />Klik satu titik untuk melihat seluruh perjalanannya</div>}
         </div>
       )}

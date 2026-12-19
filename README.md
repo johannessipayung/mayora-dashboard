@@ -11,7 +11,7 @@ python3 scripts/build_data.py ~/Downloads/shopper_events_nov10_dec17 --only dail
 python3 scripts/build_data.py ~/Downloads/shopper_events_nov10_dec17 --only people --dates 2026-12-17   # lintasan (lambat, ±menit/hari)
 ```
 
-Definisi aksi: **lewat** = semua ID yang tercatat di rak (termasuk Pass/Glance), **berhenti** = Browsing atau Take, **ambil** = Take.
+Definisi aksi (ID pengunjung unik per rak): **lewat** = semua ID yang tercatat di rak, **Browsing** = berhenti & melihat-lihat rak (aksi Browsing; **Take digabung ke sini** karena model "ambil produk" belum andal, jadi tidak ditampilkan), **Glance** = hanya melirik sambil jalan (tanpa Browsing). Browsing + Glance + hanya lewat = lewat.
 Mon–Thu = Senin–Kamis, Fri–Sun = Jumat–Minggu. **Gender** hanya ditampilkan untuk tanggal **≥ 28 Nov 2026** (sebelumnya disembunyikan).
 
 ## Halaman
@@ -71,12 +71,12 @@ Tiga mode di toolbar: **Heatmap aisle**, **Pergerakan orang**, **Titik berdiri**
 - File: `public/people/tracks_YYYY-MM-DD_HH.bin.gz` (format `TRK2`, gzip) + `tracks_YYYY-MM-DD_meta.json`; daftar tanggal di `public/people/dates.json`.
 
 ### Titik berdiri
-- 1 titik = 1 `visitor_id` yang berhenti/ambil di satu lokasi (sel 0,5 m). Filter: tanggal (38 hari), Berhenti/Ambil, jam.
+- 1 titik = 1 `visitor_id` yang browsing (oranye) atau glance (biru) di satu lokasi (sel 0,5 m); bila keduanya, dihitung browsing. Glance digambar di atas agar tidak tertutup. Filter: tanggal (38 hari), Browsing/Glance, jam.
 - File: `public/standing/YYYY-MM-DD.bin` (format `STD1`) + `meta.json`.
 
 ### Rak Mayora
-- 41 rak (`src/data/mayora-shelves.json`), statistik per rak per tanggal: lewat, berhenti, ambil, median lama Browsing.
-- **Indeks berhenti** = rasio berhenti rak ÷ median rasio berhenti semua rak toko (≥50 ID lewat) di tanggal yang sama (`src/data/shelf-benchmark.json`). Rak dengan lewat < 30 tidak dinilai.
+- 41 rak (`src/data/mayora-shelves.json`), statistik per rak per tanggal: lewat, browsing, glance, median lama browsing. Ditampilkan sebagai batang komposisi Browsing / Glance / Hanya lewat.
+- **Indeks browsing** = rasio browsing rak ÷ median rasio browsing semua rak toko (≥50 ID lewat) di tanggal yang sama (`src/data/shelf-benchmark.json`). Rak dengan lewat < 30 tidak dinilai.
 
 ### Alur belanja
 - Urutan rak per `visitor_id` per tanggal (38 hari), hanya kunjungan rak ≥3 dtk; kunjungan berurutan di rak yang sama digabung.

@@ -6,9 +6,10 @@ Pemakaian (dari root repo):
 
 Definisi (semua baris data_source == "Measured", jam 08:00–22:00 WIB):
   - lewat    = visitor_id unik yang tercatat di rak (aksi apa pun)
-  - berhenti = visitor_id unik dengan aksi Browsing atau Take di rak itu
-  - ambil    = visitor_id unik dengan aksi Take
-  - Glance (melirik sambil jalan) dihitung lewat, bukan berhenti.
+  - browsing = visitor_id unik dengan aksi Browsing atau Take di rak itu
+               (Take digabung ke Browsing: model "ambil produk" belum andal, jadi tidak ditampilkan terpisah)
+  - glance   = visitor_id unik yang hanya Glance (melirik) di rak itu, tanpa Browsing/Take
+  - lewat    = semua visitor_id unik yang tercatat di rak (termasuk Pass)
   - Pengunjung toko (store IN) = baris garis hitung "Door …" arah In.
   - Traffic aisle = visitor_id unik yang tercatat di rak mana pun pada aisle itu.
   - Alur belanja: urutan rak per visitor_id (kunjungan rak ≥3 dtk, rak sama berturut-turut digabung).
@@ -16,7 +17,7 @@ Definisi (semua baris data_source == "Measured", jam 08:00–22:00 WIB):
 Keluaran:
   src/data/daily.json            traffic toko per jam + traffic aisle per tanggal (heatmap, tur, panel aisle)
   src/data/mayora-shelves.json   statistik rak Mayora per tanggal (geometri rak dipertahankan)
-  src/data/shelf-benchmark.json  median rasio berhenti/ambil semua rak per tanggal
+  src/data/shelf-benchmark.json  median rasio browsing/glance semua rak per tanggal
   public/standing/*.bin + meta.json
   public/flow/paths_*.bin.gz + meta.json
   public/people/tracks_<date>_<HH>.bin + _meta.json (hanya --people-dates)
@@ -76,30 +77,32 @@ def shelf_stats(t):
     l = s.groupby("shelf_name").visitor_id.nunique()
     st = s[s.action.isin(["Browsing", "Take"])]
     b = st.groupby("shelf_name").visitor_id.nunique().reindex(l.index, fill_value=0)
-    a = s[s.action == "Take"].groupby("shelf_name").visitor_id.nunique().reindex(l.index, fill_value=0)
-    dur = s[s.action == "Browsing"].groupby("shelf_name").time_at_shelf_seconds.median()
+    seen = s[s.action.isin(["Glance", "Browsing", "Take"])].groupby("shelf_name").visitor_id.nunique().reindex(l.index, fill_value=0)
+    a = seen - b  # glance saja
+    dur = st.groupby("shelf_name").time_at_shelf_seconds.median()
     may = {}
     for n in MAYORA_NAMES:
         if n in l.index:
             dv = dur.get(n)
-            may[n] = {"lewat": int(l[n]), "berhenti": int(b[n]), "ambil": int(a[n]),
+            may[n] = {"lewat": int(l[n]), "browsing": int(b[n]), "glance": int(a[n]),
                       "durasi": round(float(dv), 1) if dv is not None and dv == dv else None}
     ok = l >= 50
     r, ra = b[ok] / l[ok], a[ok] / l[ok]
-    bench = {"shelves": int(ok.sum()), "lewat": int(l[ok].sum()), "berhenti": int(b[ok].sum()), "ambil": int(a[ok].sum()),
-             "stopMedian": round(float(r.median()), 4), "stopP25": round(float(r.quantile(.25)), 4),
-             "stopP75": round(float(r.quantile(.75)), 4), "takeMedian": round(float(ra.median()), 4)}
+    bench = {"shelves": int(ok.sum()), "lewat": int(l[ok].sum()), "browsing": int(b[ok].sum()), "glance": int(a[ok].sum()),
+             "browseMedian": round(float(r.median()), 4), "browseP25": round(float(r.quantile(.25)), 4),
+             "browseP75": round(float(r.quantile(.75)), 4), "glanceMedian": round(float(ra.median()), 4)}
     return may, bench
 
 
 # ---------------------------------------------------------------- titik berdiri (STD1)
 def standing(date, t, rows, meas, out):
-    s = t[t.action.isin(["Browsing", "Take"])].copy()
-    s["a"] = (s.action == "Take").astype(np.uint8) + 1
+    # 1 = Browsing (termasuk Take), 2 = Glance; per orang per sel, Browsing menang
+    s = t[t.action.isin(["Browsing", "Take", "Glance"])].copy()
+    s["a"] = (s.action == "Glance").astype(np.uint8) + 1
     s["cx"] = (s.position_x_meters / 0.5).round()
     s["cy"] = (s.position_y_meters / 0.5).round()
     g = s.groupby(["visitor_id", "cx", "cy"], sort=False).agg(
-        x=("position_x_meters", "mean"), y=("position_y_meters", "mean"), a=("a", "max"), h=("h", "min")).reset_index()
+        x=("position_x_meters", "mean"), y=("position_y_meters", "mean"), a=("a", "min"), h=("h", "min")).reset_index()
     g = g.sample(frac=1, random_state=0)
     xy = np.empty((len(g), 2), dtype=np.uint16)
     xy[:, 0] = np.clip(np.round(g.x * S), 0, W)
@@ -111,7 +114,7 @@ def standing(date, t, rows, meas, out):
         fh.write(g.a.to_numpy(np.uint8).tobytes())
         fh.write(g.h.to_numpy(np.uint8).tobytes())
     d = dt.date.fromisoformat(date)
-    return {"date": date, "day": DAYS_ID[d.weekday()], "dots": len(g), "stop": int((g.a == 1).sum()), "take": int((g.a == 2).sum()),
+    return {"date": date, "day": DAYS_ID[d.weekday()], "dots": len(g), "browse": int((g.a == 1).sum()), "glance": int((g.a == 2).sum()),
             "visitors": int(g.visitor_id.nunique()), "rows": rows, "measuredShare": round(meas / max(1, rows), 4),
             "kb": os.path.getsize(fn) // 1024, "byHour": [int(x) for x in np.bincount(g.h - 8, minlength=14)[:14]]}
 
@@ -203,7 +206,8 @@ def tracks(date, t, out):
         if k < 0: return None
         return [(fx[p] * C + C / 2, fy[p] * C + C / 2) for p in path[::-1][::2]]
     d = t[["visitor_id", "ts", "action", "position_x_meters", "position_y_meters"]].copy()
-    d["a"] = d.action.map({"Browsing": 1, "Take": 2}).fillna(0).astype(np.uint8)
+    # 0 lewat, 1 glance, 2 browsing (Take digabung ke browsing)
+    d["a"] = d.action.map({"Glance": 1, "Browsing": 2, "Take": 2}).fillna(0).astype(np.uint8)
     d["b"] = (d.ts // 2).astype(int)
     g = d.groupby(["visitor_id", "b"]).agg(ts=("ts", "mean"), x=("position_x_meters", "median"), y=("position_y_meters", "median"), a=("a", "max")).reset_index()
     g = g.sort_values(["visitor_id", "ts"])
@@ -282,9 +286,9 @@ def main():
     if "mayora" in only:
         for s in MAYORA["shelves"]:
             s["stats"] = {r["date"]: r["mayora"][s["name"]] for r in res if s["name"] in r["mayora"]}
-        MAYORA["source"] = src + "; berhenti = Browsing/Take, ambil = Take; ID unik per rak"
+        MAYORA["source"] = src + "; browsing = Browsing/Take, glance = hanya Glance; ID unik per rak"
         json.dump(MAYORA, open(f"{ROOT}/src/data/mayora-shelves.json", "w"))
-        json.dump({"source": src + "; semua rak dengan ≥50 ID lewat; rasio = ID unik berhenti/ambil ÷ ID unik lewat",
+        json.dump({"source": src + "; semua rak dengan ≥50 ID lewat; rasio = ID unik browsing/glance ÷ ID unik lewat",
                    "dates": {r["date"]: r["bench"] for r in res}}, open(f"{ROOT}/src/data/shelf-benchmark.json", "w"), indent=1)
     if "standing" in only:
         json.dump({"pxPerMeter": S, "cellMeters": 0.5, "dates": [r["standing"] for r in res]}, open(f"{a.out}/standing/meta.json", "w"), indent=1)

@@ -176,7 +176,7 @@ export function QuickSearch({ open, onClose, items, placeholder }: {
 const MODE_HELP: { icon: string; name: string; q: string; how: string }[] = [
   { icon: "bi-thermometer-half", name: "Heatmap aisle", q: "Aisle mana yang paling ramai dilewati?", how: "Warna aisle = porsi crossing. Klik aisle untuk detail, geser slider jam untuk melihat per jam." },
   { icon: "bi-people-fill", name: "Pergerakan orang", q: "Bagaimana orang bergerak di toko sepanjang hari?", how: "Titik = 1 orang. Klik satu titik untuk melihat perjalanannya dan rak Mayora yang ia lewati." },
-  { icon: "bi-geo-alt-fill", name: "Titik berdiri", q: "Di mana orang berhenti dan mengambil produk?", how: "Pilih tanggal & jam. Tab Rak Mayora → klik rak untuk funnel lewat → berhenti → ambil." },
+  { icon: "bi-geo-alt-fill", name: "Titik berdiri", q: "Di mana orang browsing dan melirik rak?", how: "Pilih tanggal & jam. Oranye = browsing, biru = glance. Tab Rak Mayora → klik rak untuk komposisi browsing / glance / hanya lewat." },
   { icon: "bi-signpost-split-fill", name: "Alur belanja", q: "Dari rak mana pembeli datang, dan ke mana sesudahnya?", how: "Klik rak. Panah oranye = datang dari, biru = lalu ke. Putar replay 1 pembeli." },
 ];
 const KEYS: [string[], string][] = [

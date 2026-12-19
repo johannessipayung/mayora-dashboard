@@ -2,20 +2,22 @@
 import { useEffect, useState } from "react";
 
 /**
- * Titik berdiri per tanggal (shopper_events, baris Measured, aksi Stop/Take, 08–22 WIB).
- * 1 titik = 1 pengunjung (visitor_id) yang berdiri di satu lokasi (sel 0,5 m), di posisi rata-ratanya.
- * File: "STD1", n, Uint16 [x,y]×n (px floorplan), Uint8 aksi×n (1 berhenti, 2 ambil), Uint8 jam×n.
+ * Titik perhatian per tanggal (shopper_events_nov10_dec17, baris Measured, 08–22 WIB).
+ * 1 titik = 1 pengunjung (visitor_id) di satu lokasi (sel 0,5 m), di posisi rata-ratanya.
+ * Aksi: 1 = Browsing (melihat-lihat rak; Take digabung ke sini), 2 = Glance (melirik sambil jalan). Bila keduanya, Browsing.
+ * File: "STD1", n, Uint16 [x,y]×n (px floorplan), Uint8 aksi×n, Uint8 jam×n.
  */
 export type StandingDate = {
-  date: string; day: string; dots: number; stop: number; take: number; visitors: number;
+  date: string; day: string; dots: number; browse: number; glance: number; visitors: number;
   rows: number; measuredShare: number; kb: number; byHour: number[];
 };
 export type StandingMeta = { pxPerMeter: number; cellMeters: number; dates: StandingDate[] };
 type Raw = { n: number; xy: Uint16Array; a: Uint8Array; h: Uint8Array };
 
 const W = 3750, H = 3368;
-export const STAND_COLOR: Record<1 | 2, string> = { 1: "#f47230", 2: "#00b894" };
-export const STAND_LABEL: Record<1 | 2, string> = { 1: "Berhenti", 2: "Ambil produk" };
+export const STAND_COLOR: Record<1 | 2, string> = { 1: "#f47230", 2: "#2a78d6" };
+export const STAND_LABEL: Record<1 | 2, string> = { 1: "Browsing", 2: "Glance" };
+export const STAND_HINT: Record<1 | 2, string> = { 1: "berhenti & melihat-lihat rak", 2: "melirik sambil jalan" };
 
 const cache = new Map<string, Promise<Raw>>();
 function load(date: string): Promise<Raw> {
@@ -47,13 +49,13 @@ export function useStandingMeta(enabled: boolean) {
   return meta;
 }
 
-export type StandingFilter = { date: string; stop: boolean; take: boolean; hour: number | null };
+export type StandingFilter = { date: string; browse: boolean; glance: boolean; hour: number | null };
 
 /** Menggambar titik ke kanvas seukuran denah, dikembalikan sebagai URL gambar untuk lapisan SVG. */
 export function useStandingImage(enabled: boolean, f: StandingFilter) {
   const [url, setUrl] = useState<string | null>(null);
   const [shown, setShown] = useState(0);
-  const [byAct, setByAct] = useState({ stop: 0, take: 0 });
+  const [byAct, setByAct] = useState({ browse: 0, glance: 0 });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -68,49 +70,43 @@ export function useStandingImage(enabled: boolean, f: StandingFilter) {
       const c = document.createElement("canvas");
       c.width = W; c.height = H;
       const ctx = c.getContext("2d")!;
-      const R = { 1: 4.5, 2: 4.5 } as const; // px denah (≈0,14 m), sama untuk kedua jenis
-      let count = 0;
-      // hari ramai (≥300 rb titik) memakai opasitas lebih rendah agar kepadatan tetap terbaca
+      const R = { 1: 4.5, 2: 5.5 } as const; // px denah (≈0,14–0,17 m)
+      const show = (act: 1 | 2) => (act === 1 ? f.browse : f.glance);
+      // hari ramai memakai opasitas lebih rendah agar kepadatan tetap terbaca
       let visible = 0;
-      for (let i = 0; i < d.n; i++) if (((d.a[i] === 1 && f.stop) || (d.a[i] === 2 && f.take)) && (f.hour == null || d.h[i] === f.hour)) visible++;
+      for (let i = 0; i < d.n; i++) if (show(d.a[i] as 1 | 2) && (f.hour == null || d.h[i] === f.hour)) visible++;
       const k = Math.min(1, Math.sqrt(120000 / Math.max(1, visible)));
-      // Gambar kedua jenis secara berselang (urutan file sudah diacak), dalam potongan kecil,
-      // supaya tidak ada warna yang selalu menimpa warna lain.
-      const alpha = { 1: 0.5 * Math.max(0.35, k), 2: 0.5 * Math.max(0.35, k) };
-      const paths: Record<1 | 2, Path2D> = { 1: new Path2D(), 2: new Path2D() };
-      let inChunk = 0, nStop = 0, nTake = 0;
-      const flush = () => {
-        for (const act of [1, 2] as const) {
-          ctx.globalAlpha = alpha[act];
-          ctx.fillStyle = STAND_COLOR[act];
-          ctx.fill(paths[act]);
-          paths[act] = new Path2D();
+      // Browsing (mayoritas) digambar dulu, Glance (minoritas, ±6%) di atasnya agar tidak tenggelam.
+      const alpha = { 1: 0.5 * Math.max(0.35, k), 2: 0.85 };
+      let count = 0;
+      const n = { 1: 0, 2: 0 };
+      for (const act of [1, 2] as const) {
+        if (!show(act)) continue;
+        let path = new Path2D(), inChunk = 0;
+        ctx.globalAlpha = alpha[act];
+        ctx.fillStyle = STAND_COLOR[act];
+        for (let i = 0; i < d.n; i++) {
+          if (d.a[i] !== act) continue;
+          if (f.hour != null && d.h[i] !== f.hour) continue;
+          const x = d.xy[i * 2], y = d.xy[i * 2 + 1], r = R[act];
+          path.moveTo(x + r, y);
+          path.arc(x, y, r, 0, Math.PI * 2);
+          count++; n[act]++;
+          if (++inChunk >= 400) { ctx.fill(path); path = new Path2D(); inChunk = 0; }
         }
-        inChunk = 0;
-      };
-      for (let i = 0; i < d.n; i++) {
-        const act = d.a[i] as 1 | 2;
-        if ((act === 1 && !f.stop) || (act === 2 && !f.take)) continue;
-        if (f.hour != null && d.h[i] !== f.hour) continue;
-        const x = d.xy[i * 2], y = d.xy[i * 2 + 1], r = R[act];
-        paths[act].moveTo(x + r, y);
-        paths[act].arc(x, y, r, 0, Math.PI * 2);
-        count++;
-        if (act === 1) nStop++; else nTake++;
-        if (++inChunk >= 400) flush();
+        ctx.fill(path);
       }
-      flush();
       c.toBlob((b) => {
         if (cancelled || !b) return;
         made = URL.createObjectURL(b);
         setUrl((old) => { if (old) URL.revokeObjectURL(old); return made; });
         setShown(count);
-        setByAct({ stop: nStop, take: nTake });
+        setByAct({ browse: n[1], glance: n[2] });
         setLoading(false);
       }, "image/png");
     }).catch((e) => { if (!cancelled) { setError(String(e)); setLoading(false); } });
     return () => { cancelled = true; };
-  }, [enabled, f.date, f.stop, f.take, f.hour]);
+  }, [enabled, f.date, f.browse, f.glance, f.hour]);
 
   return { url: enabled ? url : null, shown, byAct, loading, error };
 }

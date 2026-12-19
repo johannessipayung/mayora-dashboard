@@ -1954,3 +1954,11 @@ kbd { display: inline-block; min-width: 1.4em; padding: 0 .35em; font: 600 10.5p
 .tb-stepper > button:hover:not(:disabled) { color: var(--bs-body-color); }
 .tb-stepper > button:disabled { opacity: .35; }
 .tb-stepper .tb-select { min-width: 128px; }
+
+/* Komposisi perhatian rak: Browsing / Glance / Hanya lewat */
+.mix-bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; gap: 2px; margin: 4px 0 2px; background: transparent; }
+.mix-bar > span { min-width: 0; height: 100%; }
+.mix-bar > span:first-child { border-radius: 4px 0 0 4px; }
+.mix-bar > span:last-child { border-radius: 0 4px 4px 0; }
+.mix-bar.lg { height: 16px; border-radius: 6px; margin: 6px 0 8px; }
+.mix-row { display: flex; align-items: center; gap: 8px; padding: 3px 0; font-variant-numeric: tabular-nums; }

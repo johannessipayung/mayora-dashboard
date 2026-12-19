@@ -15,7 +15,7 @@ export type Pick = { hour: number; idx: number };
 export type Journey = {
   d: string; start: [number, number]; end: [number, number]; cur: [number, number] | null;
   stops: { x: number; y: number; a: number }[];
-  t0: number; t1: number; dist: number; stopSec: number; takeSec: number; clipped: boolean; bbox: [number, number, number, number];
+  t0: number; t1: number; dist: number; glanceSec: number; browseSec: number; clipped: boolean; bbox: [number, number, number, number];
   mayora: { name: string; label: string; act: number }[];
 };
 type HourTracks = { hour: number; n: number; starts: Uint32Array; t: Int32Array; xy: Uint16Array; a: Uint8Array; t0: Int32Array; t1: Int32Array };
@@ -38,8 +38,9 @@ async function gunzip(r: Response) {
 }
 export const DAY_START = 8 * 3600;
 export const DAY_END = 22 * 3600;
-export const ACTION_LABEL = ["Lewat", "Berhenti", "Ambil produk"];
-export const ACTION_COLOR = ["var(--series-weekday)", "var(--series-weekend)", "var(--people-take)"];
+/** Kode aksi per titik lintasan: 0 lewat, 1 Glance (melirik), 2 Browsing (Take digabung ke Browsing). */
+export const ACTION_LABEL = ["Lewat", "Glance", "Browsing"];
+export const ACTION_COLOR = ["var(--series-weekday)", "#2a78d6", "#f47230"];
 const TRAIL_SEC = 60;
 
 const cache = new Map<string, Promise<HourTracks>>();
@@ -203,10 +204,10 @@ const SHELF_BOX = MAYORA_SHELVES.map((s) => {
   return { s, x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
 });
 
-/** Ringkasan satu lintasan: jalur penuh, jarak, lama berhenti/ambil, dan rak Mayora yang dilalui. */
+/** Ringkasan satu lintasan: jalur penuh, jarak, lama glance/browsing, dan rak Mayora yang dilalui. */
 function buildJourney(h: HourTracks, i: number): Omit<Journey, "cur"> {
   const s = h.starts[i], e = h.starts[i + 1];
-  let d = "", dist = 0, stopSec = 0, takeSec = 0, x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  let d = "", dist = 0, glanceSec = 0, browseSec = 0, x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
   const stops: Journey["stops"] = [];
   const hit = new Map<string, number>();
   const tol = 1.2 * PX_PER_M; // ±1,2 m dari tepi rak
@@ -217,7 +218,7 @@ function buildJourney(h: HourTracks, i: number): Omit<Journey, "cur"> {
     if (k > s) {
       dist += Math.hypot(x - h.xy[(k - 1) * 2], y - h.xy[(k - 1) * 2 + 1]);
       const dt = (h.t[k] - h.t[k - 1]) / 10;
-      if (h.a[k - 1] === 1) stopSec += dt; else if (h.a[k - 1] === 2) takeSec += dt;
+      if (h.a[k - 1] === 1) glanceSec += dt; else if (h.a[k - 1] === 2) browseSec += dt;
     }
     if (a && (k === s || h.a[k - 1] !== a)) stops.push({ x, y, a });
     for (const b of SHELF_BOX) {
@@ -227,7 +228,7 @@ function buildJourney(h: HourTracks, i: number): Omit<Journey, "cur"> {
   }
   const base = (h.hour - 1) * 36000; // desidetik
   return {
-    d, stops, dist: dist / PX_PER_M, stopSec, takeSec, bbox: [x0, y0, x1, y1],
+    d, stops, dist: dist / PX_PER_M, glanceSec, browseSec, bbox: [x0, y0, x1, y1],
     start: [h.xy[s * 2], h.xy[s * 2 + 1]], end: [h.xy[(e - 1) * 2], h.xy[(e - 1) * 2 + 1]],
     t0: h.t[s] / 10, t1: h.t[e - 1] / 10,
     // file jam memotong lintasan di (jam-1):00 dan ±4,5 jam setelahnya

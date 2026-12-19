@@ -2,9 +2,10 @@ import data from "@/data/mayora-shelves.json";
 import bench from "@/data/shelf-benchmark.json";
 
 /** Rak berisi kategori produk Mayora (core_roi_area_categories × core_mayora_categories). */
-export type MayoraStat = { lewat: number; berhenti: number; ambil: number; durasi: number | null };
+/** lewat = semua ID di rak; browsing = ID yang Browsing (Take digabung); glance = ID yang hanya melirik; durasi = median detik browsing. */
+export type MayoraStat = { lewat: number; browsing: number; glance: number; durasi: number | null };
 export type MayoraShelf = { name: string; category: string; code: string; poly: number[][]; cx: number; cy: number; stats: Record<string, MayoraStat> };
-export type Bench = { shelves: number; lewat: number; berhenti: number; ambil: number; stopMedian: number; stopP25: number; stopP75: number; takeMedian: number };
+export type Bench = { shelves: number; lewat: number; browsing: number; glance: number; browseMedian: number; browseP25: number; browseP75: number; glanceMedian: number };
 
 export const MAYORA_SHELVES = (data as { shelves: MayoraShelf[] }).shelves;
 export const MAYORA_CATEGORIES = Array.from(new Set(MAYORA_SHELVES.map((s) => s.category)));
@@ -21,28 +22,28 @@ export function splitShelfName(n: string) {
 }
 
 export function mayoraStat(s: MayoraShelf, date: string): MayoraStat {
-  return s.stats[date] ?? { lewat: 0, berhenti: 0, ambil: 0, durasi: null };
+  return s.stats[date] ?? { lewat: 0, browsing: 0, glance: 0, durasi: null };
 }
 
-export const stopRate = (st: MayoraStat) => (st.lewat >= MIN_LEWAT ? st.berhenti / st.lewat : null);
-export const takeRate = (st: MayoraStat) => (st.lewat >= MIN_LEWAT ? st.ambil / st.lewat : null);
+export const browseRate = (st: MayoraStat) => (st.lewat >= MIN_LEWAT ? st.browsing / st.lewat : null);
+export const glanceRate = (st: MayoraStat) => (st.lewat >= MIN_LEWAT ? st.glance / st.lewat : null);
 
 /**
- * Indeks berhenti = rasio berhenti rak ÷ median rasio berhenti semua rak toko di tanggal yang sama.
+ * Indeks browsing = rasio browsing rak ÷ median rasio browsing semua rak toko di tanggal yang sama.
  * 1,0 = setara rak rata-rata toko. Dipakai untuk membandingkan antar tanggal karena rasio mentah
  * se-toko berubah besar dari hari ke hari (mis. 11% vs 22%).
  */
-export function stopIndex(s: MayoraShelf, date: string) {
-  const r = stopRate(mayoraStat(s, date));
-  const b = BENCH[date]?.stopMedian;
+export function browseIndex(s: MayoraShelf, date: string) {
+  const r = browseRate(mayoraStat(s, date));
+  const b = BENCH[date]?.browseMedian;
   return r == null || !b ? null : r / b;
 }
 
-/** Rata-rata tertimbang rasio berhenti untuk sekumpulan rak (mis. satu kategori). */
+/** Rata-rata tertimbang rasio browsing/glance untuk sekumpulan rak (mis. satu kategori). */
 export function groupRate(shelves: MayoraShelf[], date: string) {
-  let l = 0, b = 0, a = 0;
-  for (const s of shelves) { const st = mayoraStat(s, date); l += st.lewat; b += st.berhenti; a += st.ambil; }
-  return { lewat: l, berhenti: b, ambil: a, stop: l ? b / l : null, take: l ? a / l : null };
+  let l = 0, b = 0, g = 0;
+  for (const s of shelves) { const st = mayoraStat(s, date); l += st.lewat; b += st.browsing; g += st.glance; }
+  return { lewat: l, browsing: b, glance: g, browse: l ? b / l : null, glanceR: l ? g / l : null };
 }
 
 export function mayoraFocusBox(name: string) {
@@ -56,7 +57,7 @@ export function fmtDate(d: string, o: Intl.DateTimeFormatOptions = { weekday: "s
   return new Date(d + "T00:00:00").toLocaleDateString("id-ID", o);
 }
 
-/** Warna sekuensial (satu hue, terang→gelap) untuk indeks berhenti 0..2. */
+/** Warna sekuensial (satu hue, terang→gelap) untuk indeks browsing 0..2. */
 const SEQ = ["#fee5d9", "#fcbba1", "#fc9272", "#fb6a4a", "#ef3b2c", "#cb181d", "#99000d"];
 export function indexColor(ix: number | null) {
   if (ix == null) return "#c8c8c8";
