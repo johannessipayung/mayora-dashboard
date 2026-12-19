@@ -1,10 +1,11 @@
 "use client";
+import { ALL_DATES, dayDate } from "@/lib/traffic";
 import { useEffect, useMemo, useState } from "react";
 import fpGeo from "@/data/floorplan-geometry.json";
 
 /**
- * Alur belanja 28–29 Nov 2026 dari core_shopper_paths (urutan rak per person_id + dwell).
- * Hanya kunjungan rak ≥3 dtk; kunjungan berurutan di rak yang sama digabung.
+ * Alur belanja per tanggal (10 Nov – 17 Des 2026) dari shopper_events_nov10_dec17: urutan rak per visitor_id + lama singgah.
+ * Hanya kunjungan rak ≥3 dtk (baris Measured 08–22 WIB); kunjungan berurutan di rak yang sama digabung. Lihat scripts/build_data.py.
  * File "PTH1" (gzip): n, nSteps, off(u32 n+1), start(u32 dtk sejak 00:00 WIB), dur(u16), demo(u8: bit0 laki-laki, bit1-2 usia),
  * lalu shelf(u16), toff(u16 dtk sejak masuk), dwell(u16 dtk).
  */
@@ -13,10 +14,8 @@ export type FlowGeo = { aisles: string[]; shelves: FlowShelf[] };
 export type FlowData = { n: number; off: Uint32Array; start: Uint32Array; dur: Uint16Array; demo: Uint8Array; shelf: Uint16Array; toff: Uint16Array; dwell: Uint16Array };
 export type FlowFilter = { gender: "all" | "f" | "m"; ages: number[]; h0: number; h1: number; minDwell: number };
 
-export const FLOW_DATES = [
-  { date: "2026-11-28", label: "Sab 28 Nov" },
-  { date: "2026-11-29", label: "Min 29 Nov" },
-];
+/** Semua tanggal shopper_events_nov10_dec17 (alur dibangun dari urutan rak per visitor_id). */
+export const FLOW_DATES = ALL_DATES.map((date) => ({ date, label: dayDate(date) }));
 export const AGE_LABEL = ["Dewasa", "Lansia", "Anak", "Remaja"];
 export const DEFAULT_FILTER: FlowFilter = { gender: "all", ages: [0, 1, 2, 3], h0: 8, h1: 21, minDwell: 3 };
 

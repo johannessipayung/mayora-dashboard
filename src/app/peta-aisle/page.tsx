@@ -5,8 +5,9 @@ import { useSearchParams } from "next/navigation";
 import PageHeader from "@/components/PageHeader";
 import KeyAction from "@/components/KeyAction";
 import FloorplanMap, { DEFAULT_LAYERS, PRESETS, focusBox, type Layers } from "@/components/map/FloorplanMap";
-import { AISLES, HOURS, PERIODS, REPORT, SLIDE_INSIGHTS, TOP3, type PeriodKey } from "@/data/insights";
-import { fmt, heatColor, hourlyAvgPerDay, pct } from "@/lib/metrics";
+import { HOURS, PERIODS, type PeriodKey } from "@/data/insights";
+import { fmt, heatColor, heatInk, pct } from "@/lib/metrics";
+import { LAST_DATE, hasGender, aisleTable, busierOn, hourlyAvgPerDay, peakIndex, rangeOf, storeInAvg, type RangeKey } from "@/lib/traffic";
 import { usePeriod } from "@/lib/period-context";
 import {
   BENCH, DATES, DIV_RAMP, INDEX_RAMP, MAYORA_CATEGORIES, MAYORA_RED, MAYORA_SHELVES, MIN_LEWAT, deltaColor, fmtDate, groupRate,
@@ -15,58 +16,53 @@ import {
 import { STAND_COLOR, STAND_LABEL, useStandingImage, useStandingMeta } from "@/lib/standing";
 import { DEFAULT_FILTER, FLOW_DATES, completeness, loadGeo, personPath, useFlowData, useFlowFocus, useFlowStats, type FlowFilter, type FlowGeo } from "@/lib/flow";
 import { CoachCard, HelpModal, QuickSearch, type GuideStep, type SearchItem } from "@/components/map/Guide";
-import { FlowLayer, FlowLegend, FlowPanel, FlowToolbar, ReplayCard, useReplay, type FlowDir } from "@/components/flow/Flow";
-import { ACTION_COLOR, DAY_END, DAY_START, PEOPLE_DATE, fmtClock, usePeopleMeta, usePeoplePlayback } from "@/lib/people";
+import { DateStepper, FlowLayer, FlowLegend, FlowPanel, FlowToolbar, ReplayCard, useReplay, type FlowDir } from "@/components/flow/Flow";
+import { ACTION_COLOR, DAY_END, DAY_START, fmtClock, usePeopleDates, usePeopleMeta, usePeoplePlayback } from "@/lib/people";
 
 type VB = { x: number; y: number; w: number; h: number };
 
-const AISLE_FACTS: Record<string, string[]> = {
-  "Cold Beverage & Cut Fruit": [
-    "Aisle #1 di setiap periode — 1,2x traffic Dairy (#2).",
-    "Share tertinggi di Mon–Thu (12,70%); jadikan hero aisle dan titik peluncuran aktivasi Mayora baru.",
-    "Cek visibilitas display, stok, dan halangan di sini lebih dulu.",
-  ],
-  Dairy: [
-    "Satu-satunya aisle top 10 yang lebih ramai di Fri–Sun (share naik ke 10,02%).",
-    "Menarik 4,7x traffic Cereal & Milk (#12, 2,09%) — tempat yang lebih baik untuk promosi susu Mayora seperti Collagena.",
-    "Jadwalkan dorongan Collagena di Dairy pada Fri–Sun.",
-  ],
-  "Premium & Import Fruits": [
-    "#3 di setiap periode; bersama Cold Beverage & Dairy = 26,2% aisle traffic (208.818 crossings).",
-    "Titik terakhir rute inspeksi Cold Beverage → Dairy → Premium Fruits.",
-  ],
-  "Cereal & Milk": [
-    "Rank #12 gabungan (2,09%) — lokasi promosi susu saat ini.",
-    "Dairy menarik 4,7x traffic aisle ini: pindahkan promosi Collagena ke Dairy.",
-  ],
-};
-
 const BUSIER: Record<string, string> = {
-  Weekdays: "Lebih ramai Mon–Thu", Weekend: "Lebih ramai Fri–Sun", "About the same": "Kurang lebih sama",
+  weekday: "Lebih ramai Mon–Thu", weekend: "Lebih ramai Fri–Sun", same: "Kurang lebih sama",
 };
 
-const TOUR = [
-  { title: "Tiga aisle yang sama memimpin di setiap periode", aisle: null as string | null,
-    text: `Cold Beverage & Cut Fruit, Dairy, dan Premium & Import Fruits bersama-sama = ${pct(TOP3.share)} aisle traffic (${fmt(TOP3.count)} dari ${fmt(REPORT.aisleCrossings.combined)} crossings).` },
-  { title: "#1 Cold Beverage & Cut Fruit — hero aisle", aisle: "Cold Beverage & Cut Fruit",
-    text: "11,95% crossing gabungan (95.411), 1,2x Dairy. #1 di Mon–Thu maupun Fri–Sun. Cek visibilitas, stok, dan halangan di sini lebih dulu." },
-  { title: "#2 Dairy — rumah baru promosi susu", aisle: "Dairy",
-    text: "9,92% gabungan; satu-satunya top 10 yang lebih ramai di Fri–Sun (10,02%). 4,7x traffic Cereal & Milk — pindahkan Collagena ke sini." },
-  { title: "#3 Premium & Import Fruits", aisle: "Premium & Import Fruits",
-    text: "4,29% gabungan (34.244 crossings), stabil di posisi #3 di kedua periode." },
-  { title: "Rute inspeksi di jam puncak", aisle: null,
-    text: "Telusuri Cold Beverage → Dairy → Premium Fruits pada puncak 20:00–21:00 (plus 16:00 di Fri–Sun) untuk cek visibilitas display, stok, dan halangan." },
-];
-const TOP3_NAMES = ["Cold Beverage & Cut Fruit", "Dairy", "Premium & Import Fruits"];
+type TourStep = { title: string; aisle: string | null; text: string };
+/** Tur insight dihitung dari data rentang + periode aktif. */
+function buildTour(period: PeriodKey, range: RangeKey): { steps: TourStep[]; top3: string[]; peak: string; headline: string; action: string } {
+  const t = aisleTable(period, range);
+  const top = t.rows.slice(0, 3);
+  const top3 = top.map((r) => r.name);
+  const hourly = hourlyAvgPerDay(period, range);
+  const pk = peakIndex(hourly);
+  const peak = HOURS[pk].replace("–", ":00–") + ":00";
+  const share3 = top.reduce((s, r) => s + r.share, 0);
+  const rl = rangeOf(range).label;
+  const steps: TourStep[] = [
+    { title: "Tiga aisle teratas", aisle: null,
+      text: `${top3.join(", ")} bersama-sama = ${pct(share3)} pengunjung aisle (${PERIODS[period].label}, ${rl}). Rata-rata ${fmt(storeInAvg(period, range))} orang masuk toko per hari.` },
+    ...top.map((r, i) => {
+      const b = busierOn(r.name, range);
+      return { title: `#${i + 1} ${r.name}`, aisle: r.name,
+        text: `${pct(r.share, 2)} pengunjung aisle · rata-rata ${fmt(r.perDay)} pengunjung/hari.${b && b !== "same" ? ` ${BUSIER[b]}.` : ""}${i === 0 && t.rows[1] ? ` ${(r.share / t.rows[1].share).toLocaleString("id-ID", { maximumFractionDigits: 1 })}× aisle #2.` : ""}` };
+    }),
+    { title: "Rute inspeksi di jam puncak", aisle: null,
+      text: `Telusuri ${top3.join(" → ")} pada jam puncak ${peak} (rata-rata ${fmt(hourly[pk])} orang masuk per jam) untuk cek visibilitas display, stok, dan halangan.` },
+  ];
+  return {
+    steps, top3, peak,
+    headline: `${top3[0] ?? "—"} adalah aisle teratas · ${rl}`,
+    action: `Telusuri rute ${top3.join(" → ")} pada jam puncak ${peak} untuk cek visibilitas display, stok, dan halangan.`,
+  };
+}
 
-function AisleDetail({ name, period, onClose, onFocus }: { name: string; period: PeriodKey; onClose: () => void; onFocus: () => void }) {
-  const row = AISLES.find((a) => a.name === name);
-  const facts = AISLE_FACTS[name];
+function AisleDetail({ name, period, range, onClose, onFocus }: { name: string; period: PeriodKey; range: RangeKey; onClose: () => void; onFocus: () => void }) {
+  const all = aisleTable("combined", range);
+  const row = all.byName[name];
+  const busy = busierOn(name, range);
   return (
     <div className="card h-100">
       <div className="card-header d-flex justify-content-between align-items-start gap-2">
         <div>
-          <div className="small text-body-secondary">{row ? `Rank gabungan #${row.rank}` : "Di luar top 10"}</div>
+          <div className="small text-body-secondary">{row ? `Rank gabungan #${row.rank} dari ${all.rows.length}` : "Tanpa data"}</div>
           <h3 className="card-title mb-0">{name}</h3>
         </div>
         <button className="btn btn-sm btn-link text-body-secondary" onClick={onClose} aria-label="Tutup detail"><i className="bi bi-x-lg" /></button>
@@ -75,33 +71,26 @@ function AisleDetail({ name, period, onClose, onFocus }: { name: string; period:
         {row ? (
           <>
             {(["combined", "weekday", "weekend"] as PeriodKey[]).map((p) => {
-              const s = p === "combined" ? row.combined.share : row[p].share;
-              const c = p === "combined" ? row.combined.count : row[p].count;
-              const r = p === "combined" ? row.rank : row[p].rank;
-              const color = p === "weekday" ? "var(--series-weekday)" : p === "weekend" ? "var(--series-weekend)" : heatColor(s);
+              const tb = aisleTable(p, range);
+              const r = tb.byName[name];
+              const color = p === "weekday" ? "var(--series-weekday)" : p === "weekend" ? "var(--series-weekend)" : heatColor(r?.share, tb.minShare, tb.maxShare);
               return (
                 <div key={p} className={`mb-2 p-2 rounded ${period === p ? "bg-body-tertiary" : ""}`}>
                   <div className="d-flex justify-content-between small">
-                    <span><span className={`period-dot ${p}`} />{PERIODS[p].label}{r ? ` · #${r}` : ""}</span>
-                    <span className="fw-semibold">{s != null ? pct(s, 2) : "—"}</span>
+                    <span><span className={`period-dot ${p}`} />{PERIODS[p].label}{r ? ` · #${r.rank}` : ""}</span>
+                    <span className="fw-semibold">{r ? pct(r.share, 2) : "—"}</span>
                   </div>
-                  <div className="mini-bar"><span style={{ width: `${((s ?? 0) / 13) * 100}%`, background: color }} /></div>
-                  <div className="small text-body-secondary mt-1">{c != null ? `${fmt(c)} aisle IN crossings` : "Jumlah tidak dirinci di laporan"}</div>
+                  <div className="mini-bar"><span style={{ width: `${((r?.share ?? 0) / tb.maxShare) * 100}%`, background: color }} /></div>
+                  <div className="small text-body-secondary mt-1">{r ? `${fmt(r.perDay)} pengunjung/hari · ${tb.nDays} hari` : "Tidak ada hari pada periode ini"}</div>
                 </div>
               );
             })}
-            {row.busierOn && <div className="chip mb-3"><i className="bi bi-arrow-left-right" />{BUSIER[row.busierOn]}</div>}
+            {busy && <div className="chip mb-3"><i className="bi bi-arrow-left-right" />{BUSIER[busy]}</div>}
           </>
         ) : (
-          <p className="small text-body-secondary">
-            Aisle ini tidak masuk top 10 di laporan, sehingga share-nya tidak dirinci (di bawah 2,57%, batas #10 Fish).
-          </p>
+          <p className="small text-body-secondary">Tidak ada pengunjung tercatat di rak aisle ini pada rentang ini.</p>
         )}
-        {facts && (
-          <ul className="small ps-3 mb-3">
-            {facts.map((f) => <li key={f} className="mb-1">{f}</li>)}
-          </ul>
-        )}
+        <div className="small text-body-secondary mb-3">{rangeOf(range).label}</div>
         <div className="d-flex gap-2 flex-wrap">
           <button className="btn btn-sm btn-outline-primary" onClick={onFocus}><i className="bi bi-crosshair" /> Fokus di peta</button>
         </div>
@@ -110,29 +99,27 @@ function AisleDetail({ name, period, onClose, onFocus }: { name: string; period:
   );
 }
 
-function AisleList({ period, selected, onPick }: { period: PeriodKey; selected: string | null; onPick: (n: string) => void }) {
-  const rows = AISLES.filter((a) => (period === "combined" ? true : a[period].share != null))
-    .map((a) => ({ ...a, s: period === "combined" ? a.combined.share : a[period].share!, r: period === "combined" ? a.rank : a[period].rank! }))
-    .sort((a, b) => a.r - b.r);
+function AisleList({ period, range, selected, onPick }: { period: PeriodKey; range: RangeKey; selected: string | null; onPick: (n: string) => void }) {
+  const t = aisleTable(period, range);
   return (
     <div className="card h-100">
       <div className="card-header">
         <h3 className="card-title mb-0">Top aisle · {PERIODS[period].label}</h3>
-        <div className="card-subtitle-sm">Share dari {fmt(REPORT.aisleCrossings[period])} aisle IN crossings</div>
+        <div className="card-subtitle-sm">Share pengunjung aisle · {rangeOf(range).label} ({t.nDays} hari)</div>
       </div>
       <ul className="list-group list-group-flush aisle-list">
-        {rows.map((a) => (
+        {t.rows.map((a) => (
           <li key={a.name} className={`list-group-item ${selected === a.name ? "active-row" : ""}`} onClick={() => onPick(a.name)}>
             <div className="d-flex align-items-center">
-              <span className="rank-pill" style={{ background: heatColor(a.s), color: a.s > 8 ? "#fff" : "#191919" }}>{a.r}</span>
+              <span className="rank-pill" style={{ background: heatColor(a.share, t.minShare, t.maxShare), color: heatInk(a.share, t.minShare, t.maxShare) }}>{a.rank}</span>
               <span className="flex-grow-1 text-truncate" title={a.name}>{a.name}</span>
-              <span className="fw-semibold ms-2">{pct(a.s, 2)}</span>
+              <span className="fw-semibold ms-2">{pct(a.share, 2)}</span>
             </div>
           </li>
         ))}
       </ul>
       <div className="card-footer small text-body-secondary">
-        Klik aisle di daftar atau di peta. Aisle abu-abu = di luar top 10 (tidak dirinci).
+        Share = pengunjung unik aisle ÷ total pengunjung semua aisle. Klik aisle di daftar atau di peta.
       </div>
     </div>
   );
@@ -169,13 +156,13 @@ function MayoraTools({ date, cmp, onDate, onCmp, color, onColor, lockedDate }: {
     <div className="mayora-tools mt-2">
       <div className="d-flex gap-1 align-items-center">
         <select className="form-select form-select-sm" value={date} onChange={(e) => onDate(e.target.value)} disabled={lockedDate} aria-label="Tanggal rak Mayora"
-          title={lockedDate ? "Mode pergerakan orang hanya punya data 16 Nov" : "Tanggal"}>
-          {DATES.map((d) => <option key={d} value={d}>{fmtDate(d, { weekday: "short", day: "numeric" })} Nov</option>)}
+          title={lockedDate ? "Mengikuti tanggal mode pergerakan orang" : "Tanggal"}>
+          {DATES.map((d) => <option key={d} value={d}>{fmtDate(d)}</option>)}
         </select>
         <span className="small text-body-secondary text-nowrap">vs</span>
         <select className="form-select form-select-sm" value={cmp ?? ""} onChange={(e) => onCmp(e.target.value || null)} aria-label="Bandingkan dengan tanggal">
           <option value="">— banding —</option>
-          {DATES.filter((d) => d !== date).map((d) => <option key={d} value={d}>{fmtDate(d, { weekday: "short", day: "numeric" })} Nov</option>)}
+          {DATES.filter((d) => d !== date).map((d) => <option key={d} value={d}>{fmtDate(d)}</option>)}
         </select>
       </div>
       <div className="btn-group seg-control w-100 mt-1" role="group" aria-label="Warna rak di peta">
@@ -336,7 +323,7 @@ function MayoraDetail({ name, date, cmp, onClose, onFocus, onDate, tools }: {
           </div>
         )}
 
-        <div className="fw-semibold mt-3">Indeks berhenti 16–30 Nov</div>
+        <div className="fw-semibold mt-3">Indeks berhenti {fmtDate(DATES[0], { day: "numeric", month: "short" })} – {fmtDate(DATES[DATES.length - 1], { day: "numeric", month: "short" })}</div>
         <div className="trend-bars" role="group" aria-label="Indeks berhenti per tanggal; klik untuk pilih tanggal">
           <div className="ref" style={{ bottom: `${(1 / tMax) * 100}%` }} title="1,00× = median toko" />
           {trend.map((t) => (
@@ -345,7 +332,9 @@ function MayoraDetail({ name, date, cmp, onClose, onFocus, onDate, tools }: {
               onClick={() => onDate(t.d)} title={`${fmtDate(t.d)} · ${fmtIx(t.ix)}`} aria-label={`${fmtDate(t.d)}: ${fmtIx(t.ix)}`} />
           ))}
         </div>
-        <div className="d-flex justify-content-between text-body-secondary" style={{ fontSize: 10 }}><span>16</span><span>23</span><span>30</span></div>
+        <div className="d-flex justify-content-between text-body-secondary" style={{ fontSize: 10 }}>
+          {[0, Math.floor((DATES.length - 1) / 2), DATES.length - 1].map((i) => <span key={i}>{fmtDate(DATES[i], { day: "numeric", month: "short" })}</span>)}
+        </div>
         <div className="text-body-secondary" style={{ fontSize: 11 }}>Garis putus = 1,00× (median toko). Klik batang untuk pindah tanggal.</div>
 
         {cmp && cst && (
@@ -378,7 +367,9 @@ function MayoraDetail({ name, date, cmp, onClose, onFocus, onDate, tools }: {
 }
 
 function MapInner() {
-  const { period } = usePeriod();
+  const { period, range } = usePeriod();
+  const tourData = buildTour(period, range);
+  const TOUR = tourData.steps;
   const params = useSearchParams();
   const [selected, setSelected] = useState<string | null>(null);
   const [layers, setLayers] = useState<Layers>(DEFAULT_LAYERS);
@@ -419,7 +410,7 @@ function MapInner() {
     return () => { document.removeEventListener("fullscreenchange", onFs); window.removeEventListener("keydown", onKey); };
   }, []);
   useEffect(() => { document.body.classList.toggle("map-full-open", full); }, [full]);
-  const [sDate, setSDate] = useState("2026-11-16");
+  const [sDate, setSDate] = useState(LAST_DATE);
   const [sStop, setSStop] = useState(true);
   const [sTake, setSTake] = useState(true);
   const [sHour, setSHour] = useState<number | null>(null);
@@ -427,16 +418,21 @@ function MapInner() {
   const sImg = useStandingImage(mode === "standing", { date: sDate, stop: sStop, take: sTake, hour: sHour });
   const sDay = sMeta?.dates.find((d) => d.date === sDate);
   const [trail, setTrail] = useState(true);
-  const people = usePeoplePlayback(mode === "people", { trail });
-  const meta = usePeopleMeta(mode === "people");
-  // ---- Alur belanja (28–29 Nov) ----
-  const [fDate, setFDate] = useState(FLOW_DATES[0].date);
+  const pDates = usePeopleDates(mode === "people");
+  const [pDateSel, setPDate] = useState<string | null>(null);
+  const pDate = pDateSel ?? (pDates && pDates.length ? pDates[pDates.length - 1].date : null);
+  const people = usePeoplePlayback(mode === "people", { trail, date: pDate });
+  const meta = usePeopleMeta(mode === "people", pDate);
+  // ---- Alur belanja (per tanggal, 10 Nov – 17 Des) ----
+  const [fDate, setFDate] = useState(LAST_DATE);
   const [fFilter, setFFilter] = useState<FlowFilter>(DEFAULT_FILTER);
   const [fDir, setFDir] = useState<FlowDir>("both");
   const [fMayora, setFMayora] = useState(false);
   const [fTrail, setFTrail] = useState<number[]>([]);
   const [preferFull, setPreferFull] = useState(true);
   const fSel = fTrail.length ? fTrail[fTrail.length - 1] : null;
+  // gender hanya tersedia mulai 28 Nov: di tanggal sebelumnya filter gender dikembalikan ke "Semua"
+  useEffect(() => { if (!hasGender(fDate) && fFilter.gender !== "all") setFFilter((f) => ({ ...f, gender: "all" })); }, [fDate, fFilter.gender]);
   const flow = useFlowData(mode === "flow", fDate);
   const fStats = useFlowStats(flow.data, flow.geo, fFilter);
   const fFocus = useFlowFocus(flow.data, flow.geo, fFilter, fSel);
@@ -488,12 +484,12 @@ function MapInner() {
     for (let k = flow.data.off[i]; k < flow.data.off[i + 1]; k++) pts.push([S[flow.data.shelf[k]].cx, S[flow.data.shelf[k]].cy]);
     fitBox(pts, 1300);
   };
-  const mDate = mode === "people" ? PEOPLE_DATE : sDate;
+  const mDate = mode === "people" && pDate && DATES.includes(pDate) ? pDate : sDate;
   useEffect(() => {
     if (!inited.current) return;
     const q = new URLSearchParams();
     if (mode !== "heat") q.set("mode", mode);
-    if (sDate !== "2026-11-16") q.set("date", sDate);
+    if (sDate !== LAST_DATE) q.set("date", sDate);
     if (cmp) q.set("vs", cmp);
     if (sideTab === "mayora") q.set("tab", "mayora");
     if (mayoraSel) q.set("rak", mayoraSel);
@@ -553,8 +549,7 @@ function MapInner() {
     setView({ x: (x0 + x1) / 2 - w / 2, y: (y0 + y1) / 2 - h / 2, w, h });
   }, [j, people.pick]);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
-  const ins = SLIDE_INSIGHTS.find((s) => s.id === "map")!;
-  const aisleNote = SLIDE_INSIGHTS.find((s) => s.id === "aisles")!;
+
 
   // state dari URL (sekali saat dibuka) — link yang dibagikan membuka tampilan yang sama
   const inited = useRef(false);
@@ -650,7 +645,7 @@ function MapInner() {
   const conds: Record<string, boolean> = {
     "heat-aisle": !!selected, "heat-hour": hour != null, "heat-mayora": sideTab === "mayora" && sideOpen, "heat-tour": tour != null,
     "people-pick": !!j, "people-mayora": !!j && !!mayoraSel, "people-time": people.time >= 17 * 3600,
-    "st-date": sDate !== "2026-11-16", "st-hour": sHour != null, "st-mayora": !!mayoraSel,
+    "st-date": sDate !== LAST_DATE, "st-hour": sHour != null, "st-mayora": !!mayoraSel,
     "flow-shelf": fSel != null, "flow-dir": fDir !== "both", "flow-chain": fTrail.length > 1, "flow-replay": !!replay.st,
   };
   const [seen, setSeen] = useState<Record<string, true>>({});
@@ -666,14 +661,15 @@ function MapInner() {
     for (let i = 0; i < fStats.visits.length; i++) if (fStats.visits[i] > bv && (!fMayora || flow.geo?.shelves[i].m)) { bv = fStats.visits[i]; b = i; }
     return b < 0 ? null : b;
   };
-  const satDate = sMeta?.dates.find((d) => d.date === "2026-11-28")?.date ?? sMeta?.dates[sMeta.dates.length - 1]?.date;
+  // Sabtu terakhir yang punya data
+  const satDate = sMeta ? [...sMeta.dates].reverse().find((d) => new Date(d.date + "T00:00:00").getDay() === 6)?.date : undefined;
   const guide: { label: string; icon: string; intro: string; steps: GuideStep[] } =
     mode === "heat" ? {
       label: "Heatmap aisle", icon: "bi-thermometer-half", intro: "Makin merah aisle-nya, makin banyak orang yang melintas.",
       steps: [
         { id: "heat-aisle", title: "Buka aisle", done: done("heat-aisle"),
           text: <>Arahkan kursor ke aisle untuk melihat angkanya, lalu <b>klik</b> untuk membuka detail di panel kanan.</>,
-          action: { label: "Buka aisle #1", icon: "bi-cursor", run: () => { setSideTab("aisle"); setSideOpen(true); pick(AISLES[0].name); focus(AISLES[0].name); } } },
+          action: { label: "Buka aisle #1", icon: "bi-cursor", run: () => { setSideTab("aisle"); setSideOpen(true); const n = aisleTable(period, range).rows[0]?.name; if (n) { pick(n); focus(n); } } } },
         { id: "heat-hour", title: "Per jam", done: done("heat-hour"),
           text: <>Geser slider jam di toolbar atau tekan <kbd>Spasi</kbd> untuk memutar traffic pintu masuk per jam.</>,
           action: { label: "Putar per jam", icon: "bi-play-fill", run: () => { if (hour == null) setHour(0); setPlaying(true); } } },
@@ -701,7 +697,7 @@ function MapInner() {
       steps: [
         { id: "st-date", title: "Pilih tanggal", done: done("st-date"),
           text: <>Pilih tanggal di toolbar. Sabtu–Minggu biasanya jauh lebih ramai.</>,
-          action: satDate ? { label: "Lihat Sabtu 28 Nov", icon: "bi-calendar-event", run: () => setSDate(satDate) } : undefined },
+          action: satDate ? { label: `Lihat ${satDate ? fmtDate(satDate) : "Sabtu"}`, icon: "bi-calendar-event", run: () => setSDate(satDate) } : undefined },
         { id: "st-hour", title: "Pilih jam", done: done("st-hour"),
           text: <>Klik batang jam di kartu kiri atas untuk melihat satu jam saja. Klik lagi untuk kembali ke semua jam.</>,
           action: { label: "Lihat jam 17:00", icon: "bi-clock", run: () => setSHour(17) } },
@@ -736,7 +732,7 @@ function MapInner() {
     it.push({ id: "a-full", group: "Aksi", label: full ? "Keluar layar penuh" : "Layar penuh", icon: "bi-arrows-fullscreen", hint: "F", run: () => toggleFull(!full) });
     it.push({ id: "a-help", group: "Aksi", label: "Bantuan & shortcut", icon: "bi-question-circle", hint: "?", run: () => setHelpOpen(true) });
     Object.entries(PRESETS).forEach(([k, p]) => it.push({ id: `v-${k}`, group: "Aksi", label: `Zoom ke ${p.label}`, icon: "bi-zoom-in", run: () => { setTour(null); setView({ ...p.vb }); } }));
-    AISLES.forEach((a) => it.push({ id: `ai-${a.name}`, group: "Aisle", label: a.name, sub: `#${a.rank} · ${pct(a.combined.share)} crossing`, icon: "bi-bar-chart-steps",
+    aisleTable(period, range).rows.forEach((a) => it.push({ id: `ai-${a.name}`, group: "Aisle", label: a.name, sub: `#${a.rank} · ${pct(a.share, 2)} pengunjung aisle`, icon: "bi-bar-chart-steps",
       run: () => { if (mode === "flow") switchMode("heat"); setSideTab("aisle"); setSideOpen(true); pick(a.name); focus(a.name); } }));
     MAYORA_SHELVES.forEach((m) => { const sp = splitShelfName(m.name); it.push({ id: `my-${m.name}`, group: "Rak Mayora", label: sp.label, sub: `${m.category}${sp.id ? ` · #${sp.id}` : ""}`, icon: "bi-star-fill", color: MAYORA_RED, keywords: "mayora",
       run: () => { if (mode === "flow") switchMode("heat"); openMayoraTab(); setMayoraSel(m.name); const b = mayoraFocusBox(m.name); if (b) setView(b); } }); });
@@ -772,14 +768,14 @@ function MapInner() {
       else if (full) toggleFull(false);
     }
   };
-  const highlight = tour != null ? (TOUR[tour].aisle ? [TOUR[tour].aisle!] : TOP3_NAMES) : null;
-  const avg = hourlyAvgPerDay(period);
+  const highlight = tour != null && TOUR[tour] ? (TOUR[tour].aisle ? [TOUR[tour].aisle!] : tourData.top3) : null;
+  const avg = hourlyAvgPerDay(period, range);
 
   return (
     <>
       <QuickSearch open={searchOpen} onClose={() => setSearchOpen(false)} items={searchItems} />
       <HelpModal open={helpOpen} onClose={() => setHelpOpen(false)} onMode={(i) => switchMode(MODES[i])} />
-      <PageHeader title="Peta Aisle Interaktif" sub={ins.headline} crumb="Peta Aisle" />
+      <PageHeader title="Peta Aisle Interaktif" sub={tourData.headline} crumb="Peta Aisle" />
       <div className="app-content">
         <div className="container-fluid">
           <div ref={stageRef} className={`map-stage ${full ? "map-full" : ""} ${!sideOpen ? "side-closed" : ""}`}
@@ -829,22 +825,10 @@ function MapInner() {
                   mayoraOnly={fMayora} setMayoraOnly={setFMayora} persons={fStats?.persons ?? null} loading={flow.loading} />
               ) : mode === "standing" ? (
                 <>
-                  <div className="tb-field grow">
+                  <div className="tb-field">
                     <span className="tb-label">Tanggal</span>
-                    <div className="tb-dates" role="group" aria-label="Tanggal">
-                      {(sMeta?.dates ?? []).map((d) => {
-                        const dd = new Date(d.date + "T00:00:00");
-                        const wk = dd.getDay() === 0 || dd.getDay() >= 5;
-                        return (
-                          <button key={d.date} className={`tb-date ${sDate === d.date ? "on" : ""} ${wk ? "wk" : ""}`} onClick={() => setSDate(d.date)}
-                            title={`${d.day}, ${d.date} · ${fmt(d.dots)} titik`}>
-                            <span className="dow">{d.day.slice(0, 3)}</span>
-                            <span className="dnum">{dd.getDate()}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
+                    <DateStepper date={sDate} setDate={setSDate} dates={sMeta ? sMeta.dates.map((d) => d.date) : [sDate]} />
+                                    </div>
                   <div className="tb-field">
                     <span className="tb-label">Tampilkan</span>
                     <div className="d-flex gap-1">
@@ -869,8 +853,12 @@ function MapInner() {
                 </>
               ) : mode === "people" ? (
                 <>
+                  <div className="tb-field">
+                    <span className="tb-label">Tanggal</span>
+                    {pDate ? <DateStepper date={pDate} setDate={setPDate} dates={(pDates ?? []).map((d) => d.date)} /> : <span className="tb-clock"><small>Memuat…</small></span>}
+                  </div>
                   <div className="tb-field grow">
-                    <span className="tb-label">Waktu · Senin 16 Nov</span>
+                    <span className="tb-label">Waktu</span>
                     <div className="tb-player">
                       <button className="tb-play" onClick={() => people.setPlaying(!people.playing)} title={people.playing ? "Jeda (Spasi)" : "Putar (Spasi)"} aria-label={people.playing ? "Jeda" : "Putar"}>
                         <i className={`bi ${people.playing ? "bi-pause-fill" : "bi-play-fill"}`} />
@@ -977,7 +965,7 @@ function MapInner() {
                       </button>
                     )}
                     {mode === "flow" && flow.geo && replay.st && (
-                      <ReplayCard geo={flow.geo} rp={replay.st} ctl={replay} onNext={startReplay} preferFull={preferFull} setPreferFull={setPreferFull} />
+                      <ReplayCard geo={flow.geo} rp={replay.st} ctl={replay} onNext={startReplay} preferFull={preferFull} setPreferFull={setPreferFull} date={fDate} />
                     )}
                     {mode === "flow" && !replay.st && (
                       <div className="people-panel flow-intro">
@@ -1024,7 +1012,6 @@ function MapInner() {
                               })}
                             </div>
                             <div className="d-flex justify-content-between text-body-secondary" style={{ fontSize: 10 }}><span>08</span><span>15</span><span>21</span></div>
-                            {sDate !== "2026-11-16" && <div className="small mt-1 text-body-secondary"><i className="bi bi-info-circle me-1" />Setelah periode laporan (10–16 Nov).</div>}
                             {sDay.measuredShare < 0.95 && (
                               <div className="small mt-1 text-warning-emphasis"><i className="bi bi-exclamation-triangle me-1" />{pct((1 - sDay.measuredShare) * 100, 0)} baris hari ini estimasi dan tidak digambar — titik lebih sedikit.</div>
                             )}
@@ -1035,7 +1022,7 @@ function MapInner() {
                     )}
                     {mode === "people" && (
                       <div className="people-panel">
-                        <div className="text-body-secondary" style={{ fontSize: 11 }}>Senin, 16 Nov 2026 · lintasan per pengunjung</div>
+                        <div className="text-body-secondary" style={{ fontSize: 11 }}>{pDate ? fmtDate(pDate, { weekday: "long", day: "numeric", month: "long", year: "numeric" }) : "—"} · lintasan per pengunjung</div>
                         <div className="d-flex align-items-baseline justify-content-between">
                           <span className="clock">{fmtClock(people.time)}</span>
                           <span className="text-end"><span className="count">{people.loading ? "…" : fmt(people.active)}</span><span className="text-body-secondary"> orang</span></span>
@@ -1160,16 +1147,16 @@ function MapInner() {
                     onPick={(n) => { setMayoraSel(n); const b = mayoraFocusBox(n); if (b) setView(b); }} />
                 );
               })() : selected ? (
-                <AisleDetail name={selected} period={period} onClose={() => setSelected(null)} onFocus={() => focus(selected)} />
+                <AisleDetail name={selected} period={period} range={range} onClose={() => setSelected(null)} onFocus={() => focus(selected)} />
               ) : (
-                <AisleList period={period} selected={selected} onPick={(n) => { pick(n); focus(n); }} />
+                <AisleList period={period} range={range} selected={selected} onPick={(n) => { pick(n); focus(n); }} />
               )}
             </div>
             )}
             <div className="col-12 below-map">
-              <KeyAction label="Key action taken">{ins.action}</KeyAction>
+              <KeyAction label="Saran tindakan">{tourData.action}</KeyAction>
               <div className="alert alert-light border small mt-2 mb-0">
-                <i className="bi bi-info-circle me-1" />{aisleNote.note}
+                <i className="bi bi-info-circle me-1" />Traffic aisle bukan traffic toko: satu pengunjung dihitung di setiap aisle yang raknya ia lewati, jadi total pengunjung aisle jauh lebih besar dari jumlah orang yang masuk toko. Sumber: shopper_events_nov10_dec17, baris Measured 08:00–22:00 WIB.
               </div>
             </div>
           </div>

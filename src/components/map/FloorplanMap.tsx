@@ -2,10 +2,10 @@
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import geo from "@/data/floorplan-geometry.json";
-import { AISLES, HOURS, PERIODS, type PeriodKey } from "@/data/insights";
-import {
-  HEAT_RAMP, aisleCount, aisleRank, aisleShare, fmt, heatColor, hourlyAvgPerDay, pct,
-} from "@/lib/metrics";
+import { HOURS, PERIODS, type PeriodKey } from "@/data/insights";
+import { HEAT_RAMP, fmt, heatColor, pct } from "@/lib/metrics";
+import { aisleTable, busierOn, hourlyAvgPerDay, rangeOf } from "@/lib/traffic";
+import { usePeriod } from "@/lib/period-context";
 import { Tooltip, TipRow, useTooltip } from "../Tooltip";
 import { ACTION_COLOR, ACTION_LABEL, type Dot, type Journey, type Trail } from "@/lib/people";
 import { MAYORA_RED, MAYORA_SHELVES, mayoraStat, splitShelfName } from "@/lib/mayora";
@@ -37,10 +37,9 @@ export const DEFAULT_LAYERS: Layers = {
   heat: true, shelves: true, badges: true, top3: true, route: false, entrances: true, checkout: false, mayora: true,
 };
 
-const TOP3 = ["Cold Beverage & Cut Fruit", "Dairy", "Premium & Import Fruits"];
 const SUPERMARKET_ENTRANCES = ["Entrance Supermarket Utara", "Entrance Supermarket Utara 2", "Entrance Supermarket Selatan"];
 const BUSIER: Record<string, string> = {
-  Weekdays: "Lebih ramai Mon–Thu", Weekend: "Lebih ramai Fri–Sun", "About the same": "Kurang lebih sama",
+  weekday: "Lebih ramai Mon–Thu", weekend: "Lebih ramai Fri–Sun", same: "Kurang lebih sama",
 };
 
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
@@ -209,38 +208,37 @@ export default function FloorplanMap({
   }, [mini, animateTo]);
 
   // ---- data per aisle ----
+  const { range } = usePeriod();
+  const table = aisleTable(period, range);
+  const hMin = table.minShare, hMax = table.maxShare;
+  const hc = (s: number | null) => heatColor(s, hMin, hMax);
+  const TOP3 = table.rows.slice(0, 3).map((r) => r.name).filter((n) => G.aisles.some((a) => a.name === n));
   const aisleData = useMemo(() => {
     return G.aisles.map((a) => {
-      const share = aisleShare(a.name, period);
-      const inReport = AISLES.some((x) => x.name === a.name);
-      return { ...a, share, count: aisleCount(a.name, period), rank: aisleRank(a.name, period), inReport };
+      const r = table.byName[a.name];
+      return { ...a, share: r ? r.share : null, count: r ? r.perDay : null, rank: r ? r.rank : null, inReport: !!r };
     });
-  }, [period]);
+  }, [table]);
 
-  const hourAvg = hourIndex != null ? hourlyAvgPerDay(period)[hourIndex] : null;
-  const hourMax = Math.max(...hourlyAvgPerDay(period));
+  const hourly = hourlyAvgPerDay(period, range);
+  const hourAvg = hourIndex != null ? hourly[hourIndex] : null;
+  const hourMax = Math.max(1, ...hourly);
 
   const tooltipFor = (a: (typeof aisleData)[number]) => {
-    const row = AISLES.find((x) => x.name === a.name);
+    const busy = a.share != null ? busierOn(a.name, range) : null;
     return (
       <>
         <div className="tt-title">{a.rank ? `#${a.rank} ` : ""}{a.name}</div>
         {a.share != null ? (
           <>
-            <TipRow k={`Share ${PERIODS[period].label}`} v={pct(a.share, 2)} color={heatColor(a.share)} />
-            {a.count != null && <TipRow k="Aisle IN crossings" v={fmt(a.count)} />}
-            {row?.busierOn && <div className="mt-1 fw-semibold" style={{ fontSize: 12 }}>{BUSIER[row.busierOn]}</div>}
-            {a.name === "Cereal & Milk" && (
-              <div className="mt-1" style={{ fontSize: 11 }}>Rank #12 gabungan. Dairy menarik 4,7x traffic aisle ini.</div>
-            )}
+            <TipRow k={`Share ${PERIODS[period].label}`} v={pct(a.share, 2)} color={hc(a.share)} />
+            {a.count != null && <TipRow k="Pengunjung / hari" v={fmt(a.count)} />}
+            {busy && <div className="mt-1 fw-semibold" style={{ fontSize: 12 }}>{BUSIER[busy]}</div>}
+            <div className="text-body-secondary" style={{ fontSize: 11 }}>{rangeOf(range).label}</div>
           </>
-        ) : row ? (
-          <div style={{ fontSize: 12 }}>
-            Hanya angka gabungan yang dilaporkan ({pct(row.combined.share, 2)}, #{row.rank}). Pilih periode Gabungan.
-          </div>
         ) : (
           <div style={{ fontSize: 12 }} className="text-body-secondary">
-            Di luar top 10 — share tidak dirinci di laporan (&lt; 2,57%).
+            Tidak ada data rak untuk aisle ini.
           </div>
         )}
         {!mini && <div className="text-body-secondary mt-1" style={{ fontSize: 11 }}>Klik untuk detail</div>}
@@ -264,6 +262,7 @@ export default function FloorplanMap({
     return [a.cx, a.cy];
   });
   const routeD = (() => {
+    if (routePts.length < 3) return "";
     const [a, b, c] = routePts;
     const q1 = [(a[0] + b[0]) / 2, Math.min(a[1], b[1]) - 260];
     const q2 = [(b[0] + c[0]) / 2 - 200, (b[1] + c[1]) / 2 - 120];
@@ -320,7 +319,7 @@ export default function FloorplanMap({
         {sorted.map((a) => {
           const known = a.share != null;
           const cls = ["aisle-hull", known ? "" : "unknown", isDim(a.name) ? "dim" : "", hover === a.name ? "hover" : "", selected === a.name ? "selected" : ""].join(" ");
-          const fill = !layers.heat ? "transparent" : known ? heatColor(a.share) : a.inReport ? "url(#hatch)" : undefined;
+          const fill = !layers.heat ? "transparent" : known ? hc(a.share) : undefined;
           return (
             <polygon
               key={a.name}
@@ -329,7 +328,7 @@ export default function FloorplanMap({
               style={{
                 fill,
                 fillOpacity: known ? (peopleMode || dimHeat ? 0.16 : 0.62) : peopleMode || dimHeat ? 0.2 : undefined,
-                stroke: known && layers.heat ? heatColor(a.share) : undefined,
+                stroke: known && layers.heat ? hc(a.share) : undefined,
               }}
               onMouseEnter={() => setHover(a.name)}
               onMouseMove={(e) => !drag.current?.moved && show(e, tooltipFor(a))}
@@ -350,7 +349,7 @@ export default function FloorplanMap({
               <rect key={a.name + i} className="aisle-shelf" x={s[0]} y={s[1]} width={Math.max(s[2], 6)} height={Math.max(s[3], 6)}
                 rx={3}
                 style={{
-                  fill: a.share != null && layers.heat ? heatColor(a.share) : "var(--map-unknown-stroke)",
+                  fill: a.share != null && layers.heat ? hc(a.share) : "var(--map-unknown-stroke)",
                   opacity: isDim(a.name) ? 0.2 : peopleMode || dimHeat ? 0.3 : a.share != null ? 0.95 : 0.6,
                 }} />
             )),
@@ -464,7 +463,7 @@ export default function FloorplanMap({
         {/* Badge rank */}
         {layers.badges && !peopleMode && !dimHeat &&
           aisleData
-            .filter((a) => a.rank != null && a.share != null)
+            .filter((a) => a.rank != null && a.share != null && a.rank <= 10)
             .sort((a, b) => (b.rank ?? 0) - (a.rank ?? 0))
             .map((a) => {
               const isTop = (a.rank ?? 99) <= 3;
@@ -503,7 +502,7 @@ export default function FloorplanMap({
 
       {!mini && hourIndex != null && hourAvg != null && (
         <div className="map-hourbar">
-          <div className="text-body-secondary" style={{ fontSize: 11 }}>Store IN · {PERIODS[period].label} · rata-rata/hari</div>
+          <div className="text-body-secondary" style={{ fontSize: 11 }}>Pengunjung masuk toko · {PERIODS[period].label} · rata-rata/hari</div>
           <div className="d-flex align-items-baseline gap-2">
             <span className="big">{fmt(Math.round(hourAvg))}</span>
             <span className="fw-semibold">{HOURS[hourIndex]} WIB</span>
@@ -528,12 +527,13 @@ export default function FloorplanMap({
       )}
       {layers.heat && !mini && !peopleMode && !legendOverride && (
         <div className="map-legend">
-          <div className="fw-semibold" style={{ color: "var(--text-primary)" }}>Share aisle IN crossings · {PERIODS[period].label}</div>
+          <div className="fw-semibold" style={{ color: "var(--text-primary)" }}>Share pengunjung aisle · {PERIODS[period].label}</div>
+          <div style={{ fontSize: 11 }}>{rangeOf(range).label}</div>
           <div className="ramp">{HEAT_RAMP.map((c) => <span key={c} style={{ background: c }} />)}</div>
-          <div className="d-flex justify-content-between"><span>~2%</span><span>lebih tinggi</span><span>13%</span></div>
+          <div className="d-flex justify-content-between"><span>{pct(hMin, 1)}</span><span>lebih ramai</span><span>{pct(hMax, 1)}</span></div>
           {!mini && (
             <div className="mt-1 d-flex flex-wrap gap-2">
-              <span><span className="sw" style={{ display: "inline-block", width: 10, height: 10, background: "var(--map-unknown)", border: "1px solid var(--map-unknown-stroke)", marginRight: 4 }} />Di luar top 10</span>
+              <span><span className="sw" style={{ display: "inline-block", width: 10, height: 10, background: "var(--map-unknown)", border: "1px solid var(--map-unknown-stroke)", marginRight: 4 }} />Tanpa data</span>
               <span><span style={{ display: "inline-block", width: 14, height: 0, borderTop: "2px dashed #1e3a8a", marginRight: 4, verticalAlign: 3 }} />Top 3</span>
               <span><span style={{ display: "inline-block", width: 10, height: 10, background: "rgba(0,138,23,.3)", border: "1px solid #008a17", marginRight: 4 }} />Pintu masuk</span>
             </div>

@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { PeriodProvider, usePeriod } from "@/lib/period-context";
 import { PERIODS, REPORT, type PeriodKey } from "@/data/insights";
+import { ALL_DATES, RANGES, rangeOf, shortDate } from "@/lib/traffic";
 
 type NavItem = { href: string; label: string; icon: string; badge?: string };
 type NavGroup = { header?: string; items: NavItem[] };
@@ -26,7 +27,7 @@ function PeriodSwitch() {
           type="button"
           className={period === p ? "active" : ""}
           onClick={() => setPeriod(p)}
-          title={`${PERIODS[p].label} · ${PERIODS[p].days}`}
+          title={`${PERIODS[p].label} · ${PERIODS[p].short}`}
           aria-pressed={period === p}
         >
           <span className={`period-dot ${p}`} />
@@ -35,6 +36,20 @@ function PeriodSwitch() {
         </button>
       ))}
     </div>
+  );
+}
+
+function RangeSelect() {
+  const { range, setRange } = usePeriod();
+  const r = rangeOf(range);
+  return (
+    <label className="range-select" title={`Rentang data heatmap & traffic: ${r.label} (${r.dates.length} hari)`}>
+      <i className="bi bi-calendar-range" />
+      <select value={range} onChange={(e) => setRange(e.target.value)} aria-label="Rentang tanggal">
+        {RANGES.map((x) => <option key={x.key} value={x.key}>{x.key === "all" ? x.label : `Minggu ${x.label}`} · {x.dates.length} hari</option>)}
+      </select>
+      <span className="d-none d-xxl-inline text-body-secondary">{REPORT.hours}</span>
+    </label>
   );
 }
 
@@ -97,10 +112,7 @@ function Shell({ children }: { children: React.ReactNode }) {
             </div>
           </div>
           <div className="d-flex align-items-center gap-2 ms-auto">
-            <span className="date-chip d-none d-xl-inline-flex">
-              <i className="bi bi-calendar-event" />
-              {REPORT.period} · {REPORT.hours}
-            </span>
+            <RangeSelect />
             <PeriodSwitch />
             <ThemeToggle />
             <button className="icon-btn d-none d-md-inline-grid" onClick={toggleFs} aria-label="Layar penuh">
@@ -151,11 +163,11 @@ function Shell({ children }: { children: React.ReactNode }) {
           </nav>
           <div className="sidebar-card">
             <div className="d-flex align-items-center gap-2 mb-1">
-              <i className="bi bi-file-earmark-slides" />
-              <span className="fw-semibold">Sumber laporan</span>
+              <i className="bi bi-database" />
+              <span className="fw-semibold">Sumber data</span>
             </div>
-            <div>{REPORT.meeting}</div>
-            <div className="opacity-75">{REPORT.title} · slide 17–25</div>
+            <div>{REPORT.source}</div>
+            <div className="opacity-75">{shortDate(ALL_DATES[0])} – {shortDate(ALL_DATES[ALL_DATES.length - 1])} 2026 · {ALL_DATES.length} hari · {REPORT.hours}</div>
           </div>
         </div>
       </aside>
@@ -164,7 +176,7 @@ function Shell({ children }: { children: React.ReactNode }) {
 
       <footer className="app-footer small">
         <div className="float-end d-none d-sm-inline text-body-secondary">
-          Weekday = Mon–Thu (10–12, 16 Nov) · Weekend = Fri–Sun (13–15 Nov)
+          Mon–Thu = Senin–Kamis · Fri–Sun = Jumat–Minggu
         </div>
         <span className="text-body-secondary">Mayora Shopper Analytics · {REPORT.author}</span>
       </footer>

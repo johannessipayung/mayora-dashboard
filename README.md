@@ -1,8 +1,18 @@
 # Mayora Shopper Analytics — Store Traffic & Aisle Insights (AEON BSD)
 
-Dashboard interaktif berbasis **Next.js 15 (App Router) + AdminLTE v4** yang menerjemahkan bagian
-*Store Traffic & Aisle Insights* (slide 17–25) dari deck **Steering Committee Mayora – Shopper Analytics, 20 Nov 2026**.
-Periode data: 10–16 Nov 2026, 08:00–22:00 WIB (Weekday = Mon–Thu, Weekend = Fri–Sun).
+Dashboard interaktif berbasis **Next.js 15 (App Router) + AdminLTE v4** untuk traffic toko, aisle, rak Mayora, dan alur belanja di AEON BSD.
+
+**Sumber data tunggal:** `~/Downloads/shopper_events_nov10_dec17/ai_shopper_events_YYYY-MM-DD.parquet`
+(38 hari, **10 Nov – 17 Des 2026**), hanya baris `data_source = Measured`, 08:00–22:00 WIB. Data lama tidak dipakai lagi.
+Semua file data dibangun ulang dengan satu skrip:
+
+```bash
+python3 scripts/build_data.py ~/Downloads/shopper_events_nov10_dec17 --only daily,mayora,standing,flow --workers 5
+python3 scripts/build_data.py ~/Downloads/shopper_events_nov10_dec17 --only people --dates 2026-12-17   # lintasan (lambat, ±menit/hari)
+```
+
+Definisi aksi: **lewat** = semua ID yang tercatat di rak (termasuk Pass/Glance), **berhenti** = Browsing atau Take, **ambil** = Take.
+Mon–Thu = Senin–Kamis, Fri–Sun = Jumat–Minggu. **Gender** hanya ditampilkan untuk tanggal **≥ 28 Nov 2026** (sebelumnya disembunyikan).
 
 ## Halaman
 | Route | Isi |
@@ -51,39 +61,27 @@ Semua halaman dan aset dashboard dikunci oleh `src/middleware.ts`; tanpa sesi va
 ## Mode peta (Peta Aisle)
 Tiga mode di toolbar: **Heatmap aisle**, **Pergerakan orang**, **Titik berdiri**.
 
-### Pergerakan orang (16 Nov 2026)
-- Sumber: `shopper_events_2026-11-16.parquet` (export `mayora_aeon_bsd_nov2026_16`), baris `data_source = Measured`, 08:00–22:00 WIB.
-- Tiap `visitor_id` tampil dari deteksi pertama sampai terakhir. Posisi (meter × 31,45 px/m dari `cameras_export.json`) diringkas per 2 detik (median), dihaluskan (median bergulir 3).
-- Potongan lintasan yang memotong rak dirutekan lewat lorong: jalur terpendek di grid walkable 0,25 m (rak dari `floorplan-geometry.json`, diperlebar 4 px). Posisi yang jatuh di tepi rak digeser ke sel lorong terdekat.
-- File: `public/people/tracks_2026-11-16_HH.bin` (format `TRK2`, berisi semua lintasan yang beririsan dengan jam itu) + `tracks_2026-11-16_meta.json`.
-- Catatan: satu orang bisa tercatat dengan >1 `visitor_id` (ID dipecah saat tracking terputus).
-- Klik satu titik → seluruh lintasan ID itu digambar (○ masuk, ■ terakhir terdeteksi, titik berhenti/ambil), beserta jam, lama, jarak, detik berhenti/ambil, dan rak Mayora yang dilalui (±1,2 m dari tepi rak). Lintasan diambil dari file jam aktif (jendela ±4,5 jam), jadi yang sangat panjang bisa terpotong.
+### Heatmap aisle
+- `src/data/daily.json` per tanggal: orang masuk toko (garis pintu "Door Entrance …", arah In) total + per jam, dan pengunjung unik per aisle (rak → aisle lewat `public/flow/shelves.json`).
+- Share aisle = pengunjung unik aisle ÷ total pengunjung unik semua aisle (rak kasir tidak dihitung), untuk **rentang** (header: semua tanggal atau per minggu) × **periode** (Mon–Thu / Fri–Sun / Gabungan). Warna heatmap memakai rentang min–maks share yang sedang aktif.
+- Tur insight, top 3, rute inspeksi, jam puncak, dan panel aisle dihitung otomatis dari pilihan itu (`src/lib/traffic.ts`).
 
-### Titik berdiri (16–30 Nov 2026)
-- Sumber: shopper_events 16 Nov + `mayora_aeon_bsd_nov2026_17-30`, baris `Measured`, aksi Stop/Take, 08:00–22:00.
-- 1 titik = 1 `visitor_id` yang berdiri di satu lokasi (sel 0,5 m), digambar di posisi rata-ratanya. Filter: tanggal, Berhenti/Ambil produk, jam.
-- File: `public/standing/YYYY-MM-DD.bin` (format `STD1`) + `meta.json`. 23–24 Nov punya porsi baris estimasi tinggi (10–23%) yang tidak digambar.
-- Hanya 16 Nov yang masuk periode laporan (10–16 Nov).
+### Pergerakan orang
+- Tiap `visitor_id` tampil dari deteksi pertama sampai terakhir, posisi diringkas per 2 detik dan dirutekan lewat lorong (grid 0,25 m).
+- File: `public/people/tracks_YYYY-MM-DD_HH.bin.gz` (format `TRK2`, gzip) + `tracks_YYYY-MM-DD_meta.json`; daftar tanggal di `public/people/dates.json`.
+
+### Titik berdiri
+- 1 titik = 1 `visitor_id` yang berhenti/ambil di satu lokasi (sel 0,5 m). Filter: tanggal (38 hari), Berhenti/Ambil, jam.
+- File: `public/standing/YYYY-MM-DD.bin` (format `STD1`) + `meta.json`.
 
 ### Rak Mayora
-- 41 rak dari `core_roi_area_categories` × `core_mayora_categories` (Biscuits, Snacks, Beverages, Home Care), poligon dari `core_roi_areas` → `src/data/mayora-shelves.json`.
-- Statistik per rak per tanggal (16–30 Nov): ID pengunjung unik yang tercatat di rak itu (lewat), yang `Stop` (berhenti), yang `Take` (ambil), dan median `time_at_shelf_seconds` untuk Stop; baris `Measured`, 08–22 WIB.
-- Layer "Rak Mayora" (menu Layer) + tab "Rak Mayora" di panel samping: pilih tanggal (sama dengan tanggal Titik berdiri; mode Pergerakan terkunci 16 Nov), filter kategori, cari, urutkan, klik untuk zoom.
-- **Indeks berhenti** = rasio berhenti rak ÷ median rasio berhenti semua rak toko (≥50 ID lewat) di tanggal yang sama (`src/data/shelf-benchmark.json`). Dipakai karena rasio mentah se-toko berubah besar antar hari (median 11–22%). Rak dengan lewat < 30 tidak dinilai.
-- Detail rak: funnel Lewat → Berhenti → Ambil, posisi vs rata-rata kategori Mayora dan median toko, tren indeks 16–30 Nov, tanda "banyak dilewati tapi jarang disinggahi", dan tabel banding dua tanggal.
-- Warna rak di peta: Merah (default), Indeks (sekuensial), atau Perubahan vs tanggal banding (diverging oranye = turun, ungu = naik).
+- 41 rak (`src/data/mayora-shelves.json`), statistik per rak per tanggal: lewat, berhenti, ambil, median lama Browsing.
+- **Indeks berhenti** = rasio berhenti rak ÷ median rasio berhenti semua rak toko (≥50 ID lewat) di tanggal yang sama (`src/data/shelf-benchmark.json`). Rak dengan lewat < 30 tidak dinilai.
 
-### Alur belanja (28–29 Nov 2026)
-- Sumber: `mayora_aeon_bsd_nov2026_28_29/core_events/core_shopper_paths_*.parquet` — urutan rak per `person_id` (+ dwell, gender, kelompok usia). Hanya kunjungan rak ≥3 dtk; kunjungan berurutan di rak yang sama digabung. Rak & lorong dari `core_roi_areas` (shelf) + `core_aisle_shelves`.
-- File: `public/flow/shelves.json` + `paths_YYYY-MM-DD.bin.gz` (format `PTH1`, gzip, didekompres di browser).
-- Semua statistik dihitung di browser, jadi filter langsung berlaku: tanggal, gender, usia, rentang jam, minimal singgah (≥3/10/30 dtk), arah alur, fokus Mayora.
-- Tanpa rak terpilih: warna rak = orang singgah, partikel = 30 perpindahan rak→rak terbanyak (jarak >±5 m).
-- Klik rak: partikel "datang dari" (oranye) dan "lalu ke" (biru), KPI singgah/median/rak pertama-terakhir, posisi dalam perjalanan, demografi vs semua pembeli (klik untuk filter), jam singgah (klik untuk filter jam), silang ke rak Mayora, jejak eksplorasi.
-- Replay: putar perjalanan satu pembeli acak (rak demi rak, lingkaran = lama singgah), bisa di-scrub, kecepatan 10/30/90×.
-  - Awal = rak pertama yang tercatat; akhir = rak terakhir yang tercatat (setelahnya tidak terdeteksi lagi). Kasir/pintu tidak tercatat di core_shopper_paths.
-  - Label kelengkapan: **Perjalanan lengkap** (rak pertama ≤10 m dari pintu masuk supermarket dan rak terakhir ≤8 m dari kasir, ≥4 rak), **Awal terpotong**, **Akhir terpotong**, atau **Potongan tengah**. Pada 28 Nov ±10% person_id tergolong lengkap.
-  - Opsi "Utamakan perjalanan lengkap saat acak" (default aktif).
-- `camera_tracks` (kotak deteksi mentah per kamera) dan `camera_minutes` belum dipakai.
+### Alur belanja
+- Urutan rak per `visitor_id` per tanggal (38 hari), hanya kunjungan rak ≥3 dtk; kunjungan berurutan di rak yang sama digabung.
+- File: `public/flow/shelves.json` + `paths_YYYY-MM-DD.bin.gz` (format `PTH1`).
+- Filter: tanggal, gender (hanya ≥ 28 Nov), usia, jam, minimal singgah, arah alur, fokus Mayora.
 
 ### Panduan, cari cepat & shortcut
 
@@ -93,4 +91,4 @@ Tiga mode di toolbar: **Heatmap aisle**, **Pergerakan orang**, **Titik berdiri**
 - Shortcut: `1`–`4` ganti mode, `Spasi` putar/jeda, `Esc` batalkan pilihan, `F` layar penuh, `+`/`−` zoom, `0` reset zoom.
 
 ### Link tampilan
-- Mode, tanggal, tanggal banding, rak/kategori Mayora, warna rak, dan aisle terpilih disimpan di URL (`?mode=standing&date=2026-11-28&rak=…`).
+- Mode, tanggal, tanggal banding, rak/kategori Mayora, warna rak, dan aisle terpilih disimpan di URL (`?mode=standing&date=2026-12-17&rak=…`).

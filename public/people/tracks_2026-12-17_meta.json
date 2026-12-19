@@ -1,0 +1,92 @@
+{
+ "date": "2026-12-17",
+ "visitors": 19877,
+ "segments": 1192209,
+ "routed": 111272,
+ "hours": [
+  {
+   "hour": 8,
+   "tracks": 650,
+   "points": 86086,
+   "kb": 315
+  },
+  {
+   "hour": 9,
+   "tracks": 834,
+   "points": 133784,
+   "kb": 495
+  },
+  {
+   "hour": 10,
+   "tracks": 1067,
+   "points": 182485,
+   "kb": 674
+  },
+  {
+   "hour": 11,
+   "tracks": 1137,
+   "points": 201744,
+   "kb": 743
+  },
+  {
+   "hour": 12,
+   "tracks": 1390,
+   "points": 246997,
+   "kb": 920
+  },
+  {
+   "hour": 13,
+   "tracks": 1804,
+   "points": 299395,
+   "kb": 1096
+  },
+  {
+   "hour": 14,
+   "tracks": 2139,
+   "points": 359530,
+   "kb": 1304
+  },
+  {
+   "hour": 15,
+   "tracks": 2265,
+   "points": 357264,
+   "kb": 1304
+  },
+  {
+   "hour": 16,
+   "tracks": 2052,
+   "points": 349007,
+   "kb": 1275
+  },
+  {
+   "hour": 17,
+   "tracks": 2146,
+   "points": 369779,
+   "kb": 1343
+  },
+  {
+   "hour": 18,
+   "tracks": 1972,
+   "points": 341530,
+   "kb": 1240
+  },
+  {
+   "hour": 19,
+   "tracks": 2106,
+   "points": 337564,
+   "kb": 1223
+  },
+  {
+   "hour": 20,
+   "tracks": 2045,
+   "points": 327839,
+   "kb": 1198
+  },
+  {
+   "hour": 21,
+   "tracks": 1589,
+   "points": 227849,
+   "kb": 827
+  }
+ ]
+}

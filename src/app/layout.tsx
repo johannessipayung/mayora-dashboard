@@ -15,7 +15,7 @@ const sourceSans = Plus_Jakarta_Sans({
 export const metadata: Metadata = {
   title: "Store Traffic & Aisle Insights · AEON BSD · Mayora Shopper Analytics",
   description:
-    "Dashboard interaktif Store Traffic & Aisle Insights — Steering Committee Mayora, 20 Nov 2026 (AEON BSD, 10–16 Nov 2026).",
+    "Dashboard interaktif Store Traffic & Aisle Insights — AEON BSD, 10 Nov – 17 Des 2026.",
 };
 
 export const viewport: Viewport = { themeColor: "#ffffff" };

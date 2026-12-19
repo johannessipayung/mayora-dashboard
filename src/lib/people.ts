@@ -3,10 +3,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { MAYORA_SHELVES, splitShelfName } from "./mayora";
 
 /**
- * Lintasan pengunjung 16 Nov 2026 (shopper_events, baris Measured).
+ * Lintasan pengunjung per tanggal (shopper_events_nov10_dec17, baris Measured; lihat scripts/build_data.py).
  * Tiap visitor_id tampil dari deteksi pertama sampai terakhir. Posisi diringkas per 2 detik (median),
  * dihaluskan (median bergulir 3), dan potongan yang memotong rak dirutekan lewat lorong.
- * File per jam "TRK2": nTracks, nPoints, base(detik), starts(Uint32 nTracks+1), t(Uint16, 0,5 dtk sejak base),
+ * File per jam "TRK2" (gzip): nTracks, nPoints, base(detik), starts(Uint32 nTracks+1), t(Uint16, 0,5 dtk sejak base),
  * xy(Uint16×2, px denah), aksi(Uint8). Berisi semua lintasan yang beririsan dengan jam itu.
  */
 export type Dot = { id: number; x: number; y: number; a: number; o: number };
@@ -21,18 +21,32 @@ export type Journey = {
 type HourTracks = { hour: number; n: number; starts: Uint32Array; t: Int32Array; xy: Uint16Array; a: Uint8Array; t0: Int32Array; t1: Int32Array };
 export type PeopleMeta = { date: string; visitors: number; segments: number; routed: number; hours: { hour: number; tracks: number; points: number; kb: number }[] };
 
-export const PEOPLE_DATE = "2026-11-16";
+/** Tanggal yang punya file lintasan (public/people/dates.json). */
+export type PeopleDate = { date: string; visitors: number; kb: number };
+export function usePeopleDates(enabled: boolean) {
+  const [d, setD] = useState<PeopleDate[] | null>(null);
+  useEffect(() => {
+    if (!enabled || d) return;
+    fetch("/people/dates.json").then((r) => r.json()).then((j) => setD(j.dates)).catch(() => setD([]));
+  }, [enabled, d]);
+  return d;
+}
+async function gunzip(r: Response) {
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  const ds = new DecompressionStream("gzip");
+  return new Response(r.body!.pipeThrough(ds)).arrayBuffer();
+}
 export const DAY_START = 8 * 3600;
 export const DAY_END = 22 * 3600;
 export const ACTION_LABEL = ["Lewat", "Berhenti", "Ambil produk"];
 export const ACTION_COLOR = ["var(--series-weekday)", "var(--series-weekend)", "var(--people-take)"];
 const TRAIL_SEC = 60;
 
-const cache = new Map<number, Promise<HourTracks>>();
-function loadHour(h: number): Promise<HourTracks> {
-  if (!cache.has(h)) {
-    const p = fetch(`/people/tracks_${PEOPLE_DATE}_${String(h).padStart(2, "0")}.bin`)
-      .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.arrayBuffer(); })
+const cache = new Map<string, Promise<HourTracks>>();
+function loadHour(date: string, h: number): Promise<HourTracks> {
+  const key = `${date}_${h}`;
+  if (!cache.has(key)) {
+    const p = fetch(`/people/tracks_${date}_${String(h).padStart(2, "0")}.bin.gz`).then(gunzip)
       .then((buf) => {
         const dv = new DataView(buf);
         if (String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3)) !== "TRK2") throw new Error("format tidak dikenal");
@@ -48,10 +62,10 @@ function loadHour(h: number): Promise<HourTracks> {
         for (let i = 0; i < n; i++) { t0[i] = t[starts[i]]; t1[i] = t[starts[i + 1] - 1]; }
         return { hour: h, n, starts, t, xy, a, t0, t1 };
       });
-    p.catch(() => cache.delete(h));
-    cache.set(h, p);
+    p.catch(() => cache.delete(key));
+    cache.set(key, p);
   }
-  return cache.get(h)!;
+  return cache.get(key)!;
 }
 
 /** indeks titik terakhir dengan waktu ≤ ds dalam lintasan [s, e) */
@@ -67,31 +81,37 @@ export function fmtClock(sec: number) {
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(x).padStart(2, "0")}`;
 }
 
-export function usePeopleMeta(enabled: boolean) {
+export function usePeopleMeta(enabled: boolean, date: string | null) {
   const [meta, setMeta] = useState<PeopleMeta | null>(null);
   useEffect(() => {
-    if (!enabled || meta) return;
-    fetch(`/people/tracks_${PEOPLE_DATE}_meta.json`).then((r) => r.json()).then(setMeta).catch(() => {});
-  }, [enabled, meta]);
+    if (!enabled || !date || meta?.date === date) return;
+    setMeta(null);
+    fetch(`/people/tracks_${date}_meta.json`).then((r) => r.json()).then(setMeta).catch(() => {});
+  }, [enabled, date, meta]);
   return meta;
 }
 
-export function usePeoplePlayback(enabled: boolean, opts: { trail: boolean }) {
+export function usePeoplePlayback(enabled: boolean, opts: { trail: boolean; date: string | null }) {
   const [time, setTime] = useState(19 * 3600);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(10);
   const [hours, setHours] = useState<Record<number, HourTracks>>({});
+  const [pick, setPick] = useState<Pick | null>(null);
   const [error, setError] = useState<string | null>(null);
   const timeRef = useRef(time);
   timeRef.current = time;
   const hour = Math.min(21, Math.floor(time / 3600));
 
+  // ganti tanggal = buang jam yang sudah dimuat
+  const [hDate, setHDate] = useState(opts.date);
+  if (hDate !== opts.date) { setHDate(opts.date); setHours({}); setPick(null); }
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || !opts.date) return;
+    const date = opts.date;
     [hour, hour + 1].filter((h) => h >= 8 && h <= 21 && !hours[h]).forEach((h) => {
-      loadHour(h).then((d) => setHours((s) => ({ ...s, [h]: d }))).catch((e) => setError(String(e)));
+      loadHour(date, h).then((d) => { if (date === opts.date) setHours((s) => ({ ...s, [h]: d })); }).catch((e) => setError(String(e)));
     });
-  }, [enabled, hour, hours]);
+  }, [enabled, hour, hours, opts.date]);
 
   useEffect(() => {
     if (!enabled || !playing) return;
@@ -139,7 +159,6 @@ export function usePeoplePlayback(enabled: boolean, opts: { trail: boolean }) {
     return { dots, trail };
   }, [cur, time, opts.trail]);
 
-  const [pick, setPick] = useState<Pick | null>(null);
   const pickTrack = pick ? hours[pick.hour] : undefined;
   const journeyStatic = useMemo(() => (pickTrack && pick ? buildJourney(pickTrack, pick.idx) : null), [pickTrack, pick]);
   const journey: Journey | null = useMemo(() => {

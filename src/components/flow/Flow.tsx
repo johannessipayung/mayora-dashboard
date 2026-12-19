@@ -1,5 +1,6 @@
 "use client";
 import { InfoTip } from "@/components/map/Guide";
+import { ALL_DATES, dayDate, hasGender, isWeekendDate } from "@/lib/traffic";
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { TipRow } from "../Tooltip";
@@ -232,8 +233,8 @@ function ReplayLayer({ geo, rp, u }: { geo: FlowGeo; rp: ReplayState; u: number 
   );
 }
 
-export function ReplayCard({ geo, rp, ctl, onNext, preferFull, setPreferFull }: {
-  geo: FlowGeo; rp: ReplayState; ctl: ReturnType<typeof useReplay>; onNext: () => void; preferFull: boolean; setPreferFull: (b: boolean) => void;
+export function ReplayCard({ geo, rp, ctl, onNext, preferFull, setPreferFull, date }: {
+  geo: FlowGeo; rp: ReplayState; ctl: ReturnType<typeof useReplay>; onNext: () => void; preferFull: boolean; setPreferFull: (b: boolean) => void; date: string;
 }) {
   const S = geo.shelves, r = rp.rep;
   const pos = replayPos(geo, r, rp.clock);
@@ -252,8 +253,10 @@ export function ReplayCard({ geo, rp, ctl, onNext, preferFull, setPreferFull }: 
         <div>
           <div className="text-body-secondary" style={{ fontSize: 11 }}>Replay 1 pembeli · urutan rak yang disinggahi</div>
           <div className="fw-bold">
-            <i className={`bi ${r.demo & 1 ? "bi-gender-male" : "bi-gender-female"} me-1`} />
-            {r.demo & 1 ? "Laki-laki" : "Perempuan"} · {AGE_LABEL[(r.demo >> 1) & 3]}
+            {hasGender(date) ? <>
+              <i className={`bi ${r.demo & 1 ? "bi-gender-male" : "bi-gender-female"} me-1`} />
+              {r.demo & 1 ? "Laki-laki" : "Perempuan"} · </> : <i className="bi bi-person me-1" />}
+            {AGE_LABEL[(r.demo >> 1) & 3]}
           </div>
         </div>
         <button className="btn btn-sm btn-link text-body-secondary p-0" onClick={ctl.stop} aria-label="Tutup replay"><i className="bi bi-x-lg" /></button>
@@ -306,6 +309,20 @@ export function ReplayCard({ geo, rp, ctl, onNext, preferFull, setPreferFull }: 
 }
 
 /* ---------------- Toolbar filter ---------------- */
+/** Pilih tanggal: ‹ [dropdown] › — 38 hari terlalu banyak untuk tombol. */
+export function DateStepper({ date, setDate, dates = ALL_DATES }: { date: string; setDate: (d: string) => void; dates?: string[] }) {
+  const i = dates.indexOf(date);
+  return (
+    <div className="tb-stepper">
+      <button onClick={() => i > 0 && setDate(dates[i - 1])} disabled={i <= 0} aria-label="Tanggal sebelumnya" title="Hari sebelumnya"><i className="bi bi-chevron-left" /></button>
+      <select className="tb-select" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Tanggal">
+        {dates.map((d) => <option key={d} value={d}>{dayDate(d)}{isWeekendDate(d) ? " •" : ""}</option>)}
+      </select>
+      <button onClick={() => i < dates.length - 1 && setDate(dates[i + 1])} disabled={i >= dates.length - 1} aria-label="Tanggal berikutnya" title="Hari berikutnya"><i className="bi bi-chevron-right" /></button>
+    </div>
+  );
+}
+
 export function FlowToolbar({ date, setDate, f, setF, dir, setDir, mayoraOnly, setMayoraOnly, persons, loading }: {
   date: string; setDate: (d: string) => void; f: FlowFilter; setF: (f: FlowFilter) => void;
   dir: FlowDir; setDir: (d: FlowDir) => void; mayoraOnly: boolean; setMayoraOnly: (b: boolean) => void; persons: number | null; loading: boolean;
@@ -317,20 +334,16 @@ export function FlowToolbar({ date, setDate, f, setF, dir, setDir, mayoraOnly, s
       <div className="tb-row">
       <div className="tb-field">
         <span className="tb-label">Tanggal</span>
-        <div className="tb-seg" role="group" aria-label="Tanggal">
-          {FLOW_DATES.map((d) => (
-            <button key={d.date} className={date === d.date ? "on" : ""} onClick={() => setDate(d.date)}>{d.label}</button>
-          ))}
-        </div>
+        <DateStepper date={date} setDate={setDate} />
       </div>
-      <div className="tb-field">
+      {hasGender(date) && <div className="tb-field">
         <span className="tb-label">Gender</span>
         <div className="tb-seg" role="group" aria-label="Gender">
           {([["all", "Semua"], ["f", "Perempuan"], ["m", "Laki-laki"]] as [FlowFilter["gender"], string][]).map(([k, l]) => (
             <button key={k} className={f.gender === k ? "on" : ""} onClick={() => setF({ ...f, gender: k })}>{l}</button>
           ))}
         </div>
-      </div>
+      </div>}
       <div className="tb-field">
         <span className="tb-label">Usia {allAges ? <span className="tb-label-note">semua</span> : <button className="tb-reset" onClick={() => setF({ ...f, ages: [0, 1, 2, 3] })}>reset</button>}</span>
         <div className="tb-seg multi" role="group" aria-label="Usia (bisa pilih beberapa)">
@@ -513,7 +526,7 @@ export function FlowPanel({ geo, stats, focus, sel, onSel, trail, onTrail, f, se
         </ul>
         {top.length > PER && <Pager page={pg} pages={pages} total={top.length} per={PER} onPage={setPage} />}
         <div className="card-footer small text-body-secondary">
-          Garis bergerak di peta = 30 perpindahan rak→rak terbanyak. Sumber: core_shopper_paths, kunjungan rak ≥{f.minDwell} dtk.
+          Garis bergerak di peta = 30 perpindahan rak→rak terbanyak. Sumber: shopper_events_nov10_dec17, kunjungan rak ≥{f.minDwell} dtk.
         </div>
       </div>
     );
@@ -559,8 +572,8 @@ export function FlowPanel({ geo, stats, focus, sel, onSel, trail, onTrail, f, se
         <FlowList title="Lalu ke" color={COL_NEXT} icon="bi-box-arrow-right" rows={focus.next} geo={geo} total={focus.visitors} onPick={onSel} />
 
         <div className="fw-semibold mt-3">Siapa yang singgah <span className="text-body-secondary fw-normal">vs semua pembeli</span></div>
-        <CompareBars labels={["Perempuan", "Laki-laki"]} a={focus.gender} b={focus.genderAll}
-          active={(i) => f.gender === (i ? "m" : "f")} onPick={(i) => setF({ ...f, gender: f.gender === (i ? "m" : "f") ? "all" : i ? "m" : "f" })} />
+        {hasGender(date) && <CompareBars labels={["Perempuan", "Laki-laki"]} a={focus.gender} b={focus.genderAll}
+          active={(i) => f.gender === (i ? "m" : "f")} onPick={(i) => setF({ ...f, gender: f.gender === (i ? "m" : "f") ? "all" : i ? "m" : "f" })} />}
         <CompareBars labels={AGE_LABEL} a={focus.age} b={focus.ageAll}
           active={(i) => f.ages.length === 1 && f.ages[0] === i} onPick={(i) => setF({ ...f, ages: f.ages.length === 1 && f.ages[0] === i ? [0, 1, 2, 3] : [i] })} />
         <div className="text-body-secondary" style={{ fontSize: 11 }}>Batang gelap = rak ini, terang = semua pembeli. Angka × = seberapa lebih sering dibanding rata-rata. Klik baris untuk filter.</div>
@@ -592,7 +605,7 @@ export function FlowPanel({ geo, stats, focus, sel, onSel, trail, onTrail, f, se
           </button>
         ))}
         <div className="text-body-secondary mt-3" style={{ fontSize: 11 }}>
-          Sumber: core_shopper_paths {dateLabel} — urutan rak per pembeli (person_id), hanya kunjungan ≥{f.minDwell} dtk. Garis antar rak menunjukkan urutan, bukan rute jalan persis.
+          Sumber: shopper_events_nov10_dec17 · {dateLabel} — urutan rak per pengunjung (visitor_id), hanya kunjungan ≥{f.minDwell} dtk. Garis antar rak menunjukkan urutan, bukan rute jalan persis.
         </div>
       </div>
     </div>

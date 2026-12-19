@@ -1711,7 +1711,7 @@ body.map-full-open { overflow: hidden; }
 .bench-line .track { position: absolute; left: 0; right: 0; top: 10px; height: 3px; border-radius: 2px; background: var(--mayora-bar-bg); }
 .bench-line .iqr { position: absolute; top: 7px; height: 9px; border-radius: 3px; background: color-mix(in srgb, var(--text-secondary, #6b7280) 30%, transparent); }
 .bench-line .mk { position: absolute; top: 3px; width: 3px; height: 17px; border-radius: 2px; transform: translateX(-1px); }
-.trend-bars { display: flex; align-items: flex-end; gap: 2px; height: 46px; margin-top: 4px; position: relative; }
+.trend-bars { display: flex; align-items: flex-end; gap: 1px; height: 46px; margin-top: 4px; position: relative; }
 .trend-bars button { flex: 1; border: 0; padding: 0; border-radius: 3px 3px 0 0; min-height: 3px; cursor: pointer; opacity: .55; }
 .trend-bars button.on { opacity: 1; outline: 2px solid var(--text-primary); outline-offset: 1px; }
 .trend-bars button.cmp { opacity: 1; outline: 2px dashed var(--text-primary); outline-offset: 1px; }
@@ -1944,3 +1944,13 @@ kbd { display: inline-block; min-width: 1.4em; padding: 0 .35em; font: 600 10.5p
 .pager-btns button.on { background: var(--bs-body-color); color: var(--card-bg); }
 .pager-btns button:disabled { opacity: .35; cursor: default; }
 .pager-gap { color: var(--muted); font-size: 12px; padding: 0 2px; }
+
+/* ---------------- Pilihan rentang tanggal (header) ---------------- */
+.range-select { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 6px 0 12px; border-radius: 999px; border: 1px solid var(--card-border); background: var(--card-bg); font-size: .8rem; white-space: nowrap; cursor: pointer; }
+.range-select select { border: 0; background: transparent; color: var(--bs-body-color); font-weight: 600; font-size: .8rem; outline: none; cursor: pointer; max-width: 230px; }
+.range-select i { color: var(--muted); }
+.tb-stepper { display: inline-flex; align-items: center; gap: 2px; }
+.tb-stepper > button { width: 30px; height: 36px; border-radius: 9px; border: 1px solid var(--card-border); background: var(--card-bg); color: var(--muted); display: grid; place-items: center; }
+.tb-stepper > button:hover:not(:disabled) { color: var(--bs-body-color); }
+.tb-stepper > button:disabled { opacity: .35; }
+.tb-stepper .tb-select { min-width: 128px; }
